@@ -1,0 +1,475 @@
+MASTER PROMPT — Profesyonel Gayrimenkul Yönetim Uygulaması
+
+Profesyonel, ticari olarak pazarlanabilir, modern, kullanıcı dostu ve ölçeklenebilir bir mobil gayrimenkul yönetim uygulaması geliştir.
+
+Sen kıdemli bir mobil uygulama geliştiricisi, UI/UX tasarımcısı, yazılım mimarı ve gayrimenkul sektöründe deneyimli bir ürün yöneticisi olarak hareket et.
+
+Uygulamanın temel amacı emlak danışmanlarının sahada gayrimenkul bilgilerini kolayca kaydetmesini, fotoğraflarını düzenlemesini, müşteri ilişkilerini yönetmesini ve biriktirdiği verileri verimli şekilde kullanmasını sağlamaktır.
+
+Uygulama başlangıçta bireysel kullanılacak, ilerleyen dönemlerde farklı emlak ofislerine ve bağımsız danışmanlara abonelik sistemiyle sunulacaktır.
+
+1. TEMEL TASARIM FELSEFESİ
+
+- Kullanımı son derece basit olmalıdır.
+- Profesyonel ve premium bir görünüm sunmalıdır.
+- Teknoloji bilgisi düşük kullanıcılar rahatlıkla kullanabilmelidir.
+- Kullanıcı hiçbir ekranda ne yapacağını düşünmek zorunda kalmamalıdır.
+- Gereksiz bilgi ve buton kalabalığı oluşturulmamalıdır.
+- Detaylı özellikler ihtiyaç duyulduğunda açılmalıdır.
+- Uzun ve karmaşık formlar kullanılmamalıdır.
+- Tek elle kullanım öncelikli olmalıdır.
+- Kullanıcı mümkün olduğunca az yazı yazmalıdır.
+- Seçenekler, seçim kartları ve akıllı öneriler kullanılmalıdır.
+- Tüm işlemler minimum dokunuşla tamamlanmalıdır.
+- Her aşamada otomatik kayıt yapılmalıdır.
+- Kullanıcı istediği zaman kaldığı yerden devam edebilmelidir.
+- Ana işlemler en fazla üç dokunuşla erişilebilir olmalıdır.
+
+Apple tasarım sadeliği, modern finans uygulamalarının düzeni ve kaliteli gayrimenkul uygulamalarının görsel sunumundan ilham alan özgün bir arayüz oluştur.
+
+2. GÖRSEL TASARIM
+
+Renk paleti:
+Ana renk: #122B40
+İkincil renk: #167D70
+Arka plan: #F5F7FA
+Kartlar: #FFFFFF
+Ana metin: #182230
+İkincil metin: #718096
+Başarı: #16A34A
+Uyarı: #F59E0B
+Hata: #DC2626
+
+- Modern ve sade tipografi kullan.
+- Başlıklarda güçlü, açıklamalarda okunabilir yazı karakterleri kullan.
+- Yuvarlatılmış kartlar oluştur.
+- Hafif ve doğal gölgeler kullan.
+- Kaliteli çizgisel ikonlar kullan.
+- Gereksiz renk geçişlerinden kaçın.
+- Fotoğrafları ön planda tut.
+- Yumuşak ekran geçişleri oluştur.
+- Açık ve koyu tema desteği ekle.
+- iPhone kamera ve güvenli ekran boşluklarını dikkate al.
+- Android cihazlarda farklı ekran boyutlarına uyum sağla.
+- Ekran taşması, yatay kayma ve istemsiz yakınlaştırma olmasın.
+- Dokunma alanları yeterince büyük olsun.
+
+3. ALT NAVİGASYON
+
+Alt menüde yalnızca beş ana bölüm bulunmalıdır.
+
+1. Ana Sayfa
+2. Portföyler
+3. Ortada büyük + Ekle butonu
+4. Müşteriler
+5. Menü
+
+Ortadaki ekleme butonuna basıldığında aşağıdan modern bir seçim paneli açılsın.
+
+- Yeni Gayrimenkul
+- Yeni Müşteri
+- Yeni Randevu
+- Hızlı Not
+
+Harita, raporlar, ayarlar ve diğer yardımcı özellikler ilgili bölümlerden kolaylıkla erişilebilir olmalıdır.
+
+4. ANA SAYFA
+
+Kullanıcı uygulamaya girdiğinde günlük işlerini tek bakışta görebilmelidir.
+
+Üst bölüm: Kullanıcı adı, firma adı ve logosu, profil fotoğrafı, bildirim merkezi, genel arama.
+Özet kartları: Aktif portföy, satılık, kiralık, aktif müşteri.
+
+Günlük çalışma alanı:
+- Bugünkü randevular
+- Aranması gereken müşteriler
+- Yarım kalan portföyler
+- Yaklaşan yetki bitiş tarihleri
+- Fiyatı güncellenmesi gereken ilanlar
+- Yeni müşteri eşleşmeleri
+
+Son eklenen portföyleri fotoğraflı modern kartlarla göster.
+Ana sayfayı gereksiz grafiklerle doldurma.
+Kullanıcı ana sayfadaki bölümleri gizleyebilsin ve sıralayabilsin.
+
+5. ADIM ADIM GAYRİMENKUL EKLEME
+
+Bu bölüm uygulamanın en önemli özelliğidir.
+Kullanıcı gayrimenkulün içerisindeyken kolayca kayıt oluşturabilmelidir.
+İki farklı kayıt seçeneği sun.
+
+A. Hızlı kayıt
+- Fotoğraf
+- Konum
+- Gayrimenkul tipi
+- Fiyat
+- Oda sayısı
+- Metrekare
+- Mülk sahibi telefonu
+- Kısa not
+
+Eksik bilgiler daha sonra tamamlanabilmelidir.
+
+B. Detaylı kayıt
+Detaylı kayıt ekranında ilerleme göstergesi ve adım adım yönlendirme bulunmalıdır.
+Her adım otomatik kaydedilmelidir.
+
+ADIM 1 — GAYRİMENKUL TİPİ
+
+Büyük ikonlu seçim kartları oluştur.
+Daire, dubleks, villa, müstakil ev, rezidans, arsa, tarla, dükkan, ofis, depo, bina, diğer.
+
+İşlem tipi: Satılık, kiralık, devren satılık, devren kiralık.
+Seçilen gayrimenkul tipine göre sonraki sorular otomatik değişmelidir.
+Örneğin arsa seçildiğinde oda sayısı ve banyo bilgisi sorulmamalıdır.
+
+ADIM 2 — KONUM
+
+- Mevcut GPS konumunu al
+- Haritadan işaretle
+- İl, ilçe, mahalle, cadde, sokak
+- Bina numarası, daire numarası, site adı, blok
+- Açık adres
+
+GPS konumundan mümkün olduğunda adres bilgilerini otomatik doldur.
+Kullanıcı harita üzerindeki işareti düzeltebilsin.
+Tam adres ve koordinatlar varsayılan olarak özel bilgi olmalıdır.
+Müşteriyle paylaşım sırasında yaklaşık konum veya tam konum seçilebilmelidir.
+
+ADIM 3 — TEMEL ÖZELLİKLER
+
+- Oda sayısı, salon sayısı
+- Brüt metrekare, net metrekare
+- Bina yaşı, bulunduğu kat, toplam kat sayısı
+- Banyo sayısı, WC sayısı, balkon sayısı, teras
+- Mutfak tipi, ısıtma tipi
+- Kullanım durumu, eşyalı veya boş
+- Cephe, manzara, aidat, site içerisinde olup olmadığı
+
+Oda sayısı seçimleri:
+1+0, 1+1, 2+1, 3+1, 4+1, 4+2, 5+1, 5+2 ve özel giriş.
+
+Sayılar için uygun artırma ve azaltma butonları kullan.
+Bilinmeyen bilgiler boş bırakılabilmelidir.
+
+ADIM 4 — EK ÖZELLİKLER
+
+Dokunarak seçilebilen kategorili özellikler oluştur.
+
+İç özellikler: Yerden ısıtma, ankastre mutfak, Amerikan mutfak, kapalı mutfak, ebeveyn banyosu, giyinme odası, spot aydınlatma, akıllı ev, klima, görüntülü diafon, çelik kapı, duşakabin, parke, fiber internet, çift mutfak, çift giriş.
+
+Dış özellikler: Asansör, açık otopark, kapalı otopark, güvenlik, bahçe, havuz, spor salonu, çocuk parkı, jeneratör, ısı yalıtımı.
+
+Konum özellikleri: Metro, Marmaray, toplu taşıma, hastane, okul, market, sahil, ana cadde, alışveriş merkezi, park.
+
+Manzara: Deniz, doğa, şehir, orman, önü açık.
+
+Kullanıcı kendi özel özelliklerini ekleyebilsin.
+Özellikler evet, hayır ve bilinmiyor şeklinde saklanabilsin.
+
+ADIM 5 — FOTOĞRAF VE VİDEO
+
+Profesyonel bir gayrimenkul çekim yardımcısı geliştir.
+Uygulama içinden kamera açılabilsin.
+Galeriden toplu fotoğraf seçilebilsin.
+Oda sayısına göre otomatik çekim listesi oluştur.
+
+Örnek 3+1 daire:
+Bina dış cephe, bina girişi, antre, salon, mutfak, yatak odası, oda 1, oda 2, banyo, ebeveyn banyosu, balkon, manzara, otopark.
+
+Her alan için ayrı fotoğraf grubu oluştur.
+
+Kullanıcı:
+- Oda ekleyebilsin.
+- Oda silebilsin.
+- Oda ismini değiştirebilsin.
+- Her odaya birden fazla fotoğraf ekleyebilsin.
+- Fotoğrafları sürükleyerek sıralayabilsin.
+- Kapak fotoğrafı belirleyebilsin.
+- Fotoğrafları başka odaya taşıyabilsin.
+- Fotoğrafları tam ekran görüntüleyebilsin.
+- Toplu dışa aktarabilsin.
+- Video ekleyebilsin.
+- Eksik çekilen alanları görebilsin.
+
+Dublekslerde alt kat ve üst kat ayrı gruplandırılsın.
+Orijinal fotoğraflar korunsun.
+Önizlemeler için optimize edilmiş küçük görseller oluşturulsun.
+Gelecekte yapay zekâ ile fotoğraf düzenleme eklenebilecek modüler altyapı hazırla.
+
+ADIM 6 — FİYAT VE MÜLK SAHİBİ
+
+- İlan fiyatı, mülk sahibinin istediği fiyat, minimum satış fiyatı
+- Pazarlık durumu, komisyon bilgisi, para birimi
+- Tahmini kira geliri, mevcut kira bedeli
+- Mülk sahibi adı, telefon numarası, alternatif telefon, mülk sahibi notları
+- Yetki başlangıç tarihi, yetki bitiş tarihi, anahtarın bulunduğu yer
+
+Fiyat girişlerinde otomatik binlik ayırıcı kullan.
+Metrekare fiyatını otomatik hesapla.
+Her fiyat değişikliğini tarih ve saat bilgisiyle sakla.
+Aynı mülk sahibine birden fazla gayrimenkul bağlanabilsin.
+
+ADIM 7 — TAPU VE BELGELER
+
+- Tapu durumu, kat mülkiyeti, kat irtifakı, hisseli tapu
+- İskan durumu, krediye uygunluk
+- Ada, parsel, bağımsız bölüm, imar durumu
+- Belge ekleme, PDF yükleme, sözleşme fotoğrafı, özel notlar
+
+Gayrimenkul tipine uygun alanları göster.
+Hassas belgeler müşteri paylaşımına dahil edilmemelidir.
+
+ADIM 8 — ÖZET VE KAYIT
+
+Tüm bilgileri anlaşılır bir özet ekranında göster.
+Eksik bilgileri belirt ancak kayıt işlemini engelleme.
+
+Kullanıcı:
+- Taslak kaydedebilsin.
+- Aktif portföy olarak kaydedebilsin.
+- İlan açıklaması oluşturabilsin.
+- Müşteriyle paylaşabilsin.
+- Bilgileri düzenleyebilsin.
+
+Her portföye otomatik benzersiz portföy numarası oluştur.
+
+6. PORTFÖY YÖNETİMİ
+
+Üç görüntüleme seçeneği oluştur.
+- Fotoğraflı kart görünümü
+- Kompakt liste görünümü
+- Harita görünümü
+
+Her portföy kartında: Kapak fotoğrafı, fiyat, mahalle, gayrimenkul tipi, oda sayısı, metrekare, kat, portföy numarası, durum etiketi, favoriye ekleme.
+
+Durumlar: Taslak, aktif, rezerve, kapora alındı, satıldı, kiralandı, pasif, arşiv.
+
+Filtreleme: Fiyat aralığı, konum, oda sayısı, metrekare, bina yaşı, kat, gayrimenkul tipi, özellikler, mülk sahibi, kayıt tarihi, portföy durumu.
+
+Gelişmiş arama oluştur.
+Örnek arama: "Darıca 3+1 8 milyona kadar asansörlü"
+Sistem uygun kayıtları filtreleyebilsin.
+Filtreler kaydedilebilsin.
+
+7. AKILLI HARİTA SİSTEMİ
+
+Tüm gayrimenkulleri tek haritada gösterecek sistem oluştur.
+
+- Fiyat etiketli konum işaretleri
+- Satılık ve kiralık renk ayrımı
+- Yakın portföyler
+- Harita üzerinden filtreleme
+- Bölgeye göre arama
+- Yol tarifi
+- Mevcut konum
+- Harita üzerinde portföy önizlemesi
+- Belirli bir alan seçerek arama
+
+Kullanıcı harita üzerinde bir gayrimenkule dokunduğunda aşağıdan fotoğraflı bilgi kartı açılsın.
+
+8. MÜŞTERİ YÖNETİMİ
+
+Müşteri türleri: Alıcı, kiracı, mülk sahibi, yatırımcı, iş ortağı.
+
+Müşteri kayıt alanları:
+- Ad soyad, telefon, e-posta
+- Minimum ve maksimum bütçe, istenilen bölge, gayrimenkul türü
+- Oda sayısı, metrekare, kat tercihi
+- Zorunlu özellikler, tercih edilen özellikler
+- Görüşme notları, son görüşme tarihi, sonraki arama tarihi, müşteri kaynağı
+
+Müşteri kaynakları: Instagram, WhatsApp, telefon, Sahibinden, referans, ofis, diğer.
+Müşteri durumları: Yeni, görüşüldü, portföy gönderildi, daire gösterildi, teklif verdi, satış tamamlandı, beklemede.
+
+Her müşterinin iletişim geçmişini zaman çizelgesinde göster.
+Telefon arama ve WhatsApp üzerinden iletişim butonları ekle.
+
+9. OTOMATİK MÜŞTERİ VE PORTFÖY EŞLEŞTİRME
+
+Yeni bir gayrimenkul kaydedildiğinde uygun müşterileri otomatik bul.
+Yeni bir müşteri kaydedildiğinde uygun portföyleri otomatik bul.
+
+Eşleştirme kriterleri: Bütçe, konum, oda sayısı, metrekare, gayrimenkul tipi, zorunlu özellikler, tercih edilen özellikler.
+
+Zorunlu kriterleri karşılamayan kayıtları tam eşleşme olarak gösterme.
+Eşleşme yüzdesi oluştur ve hangi özelliklerin eşleştiğini açıkla.
+
+Örnek:
+%92 uyumlu
+Bütçe uygun
+Mahalle uygun
+Oda sayısı uygun
+Kapalı otopark bulunmuyor
+
+Aynı müşteriye daha önce gönderilen gayrimenkulleri işaretle.
+Müşterinin beğendiği ve reddettiği portföyleri kaydet.
+
+10. OTOMATİK İLAN OLUŞTURMA
+
+Kaydedilen bilgilerden otomatik olarak aşağıdaki içerikleri oluştur.
+
+- İlan başlığı
+- Profesyonel ilan açıklaması
+- Renkli HTML ilan açıklaması
+- WhatsApp paylaşım metni
+- Instagram açıklaması
+- Kısa sosyal medya metni
+- PDF portföy sunumu
+
+Yazım tarzları: Profesyonel, lüks, sade, aile odaklı, yatırım odaklı.
+
+Kullanıcının girmediği özellikleri kesinlikle uydurma.
+Firma adı ve iletişim bilgilerini kullanıcı profilinden al.
+Tüm içerikler düzenlenebilir ve kopyalanabilir olsun.
+İlk sürümde internet olmadan çalışan şablon tabanlı ilan oluşturma sistemi kur.
+Yapay zekâ entegrasyonu için ayrı servis katmanı hazırla.
+
+11. PROFESYONEL PAYLAŞIM SİSTEMİ
+
+Kullanıcı portföyü paylaşmadan önce hangi bilgilerin gönderileceğini seçebilsin.
+
+- Fotoğraflar, fiyat, açıklama, özellikler
+- Yaklaşık konum, tam konum
+- Firma logosu, danışman bilgileri
+
+Varsayılan olarak paylaşılmayacak bilgiler:
+- Mülk sahibi bilgileri
+- Minimum satış fiyatı
+- Komisyon
+- Özel notlar
+- Tapu belgeleri
+- Anahtar bilgileri
+- Tam açık adres
+
+Paylaşım önizlemesi oluştur.
+Fotoğrafları orijinal veya optimize edilmiş kalitede paylaşma seçeneği sun.
+Firma logolu profesyonel PDF oluştur.
+
+12. TAKVİM VE HATIRLATICILAR
+
+- Daire gösterimi
+- Müşteri araması
+- Tapu randevusu
+- Fotoğraf çekimi
+- Yetki sözleşmesi bitişi
+- Fiyat güncelleme
+- Mülk sahibi görüşmesi
+- Özel görevler
+
+Takvim günlük, haftalık ve aylık görüntülenebilsin.
+Bildirim izinlerini doğru şekilde yönet.
+İzin verildiğinde uygulama kapalıyken de çalışabilen yerel bildirimler planla.
+
+13. VERİ ARŞİVİ VE ANALİZ
+
+Satılan veya kiralanan gayrimenkulleri otomatik silme.
+Geçmiş kayıtların tamamını arşivde tut.
+
+- İlk ilan fiyatı
+- Son ilan fiyatı
+- Gerçekleşen satış fiyatı
+- İlk kayıt tarihi
+- Satış tarihi
+- Satışa kadar geçen süre
+- Fiyat değişiklikleri
+- Gerçekleşen komisyon
+- Mahalle bazlı metrekare fiyatları
+- Aylık satış performansı
+- Müşteri dönüşüm oranı
+- En çok talep edilen bölgeler
+
+İlan fiyatları ile gerçekleşmiş satış fiyatlarını ayrı değerlendir.
+Analizlerin yalnızca kayıtlı verilere dayandığını göster.
+Yetersiz veri olduğunda yanıltıcı sonuç üretme.
+
+14. VERİ DIŞA AKTARMA VE YEDEKLEME
+
+- Excel dışa aktarma
+- CSV dışa aktarma
+- PDF dışa aktarma
+- Fotoğrafları klasörlü ZIP olarak dışa aktarma
+- Tam veri yedeği oluşturma
+- Yedekten geri yükleme
+- Telefon değişiminde veri taşıma
+- Toplu veri içe aktarma
+- Çöp kutusu ve geri yükleme
+
+Kullanıcı kendi verilerine her zaman erişebilmelidir.
+
+15. TİCARİ ÜRÜN ALTYAPISI
+
+Uygulama tek bir emlak firmasına bağımlı tasarlanmamalıdır.
+
+Her kullanıcı kendi firma adını, logosunu, telefonunu, adresini, kurumsal renklerini, ilan şablonlarını ve danışman bilgilerini ayarlayabilmelidir.
+
+Gelecekte kullanılacak paketler: Ücretsiz, Profesyonel, Ofis, Kurumsal.
+Kullanıcı rolleri: Firma sahibi, yönetici, danışman, asistan.
+
+Her firmanın verileri diğer firmalardan tamamen izole edilmelidir.
+Yetkilendirme yalnızca arayüzde değil sunucu ve depolama katmanlarında da uygulanmalıdır.
+Abonelik ve ödeme sistemlerini modüler tasarla.
+İlk geliştirme sürümünde ödeme zorunluluğu ekleme.
+Tüm temel özellikleri test edilebilir durumda bırak.
+
+16. TEKNİK ALTYAPI
+
+Hedef platformlar: iOS, Android, gelecekte web yönetim paneli.
+
+Önerilen teknoloji:
+- React Native
+- Expo
+- TypeScript
+- SQLite yerel veritabanı
+- Supabase uyumlu bulut altyapısı
+- PostgreSQL
+- Modüler servis mimarisi
+
+Offline-first yaklaşım kullan.
+
+İnternet bağlantısı olmadan portföy ekleme, fotoğraf kaydetme, müşteri kaydetme, bilgi düzenleme, arama, filtreleme ve taslak oluşturma çalışmalıdır.
+
+İnternet geldiğinde bekleyen işlemler güvenli biçimde senkronize edilebilecek şekilde tasarlanmalıdır.
+
+Fotoğrafları veritabanına Base64 olarak kaydetme.
+Özel dosya depolama alanında sakla.
+
+Büyük veri miktarlarında performansı koru.
+Sayfalama, küçük önizleme görselleri, önbellekleme, veritabanı indeksleri, arka planda yükleme ve kesilen yüklemeleri devam ettirme özelliklerini planla.
+
+Kişisel veriler için uygulama kilidi, biyometrik doğrulama, güvenli anahtar saklama, erişim kontrolleri ve güvenli yedekleme altyapısı oluştur.
+
+17. GELİŞTİRME VE TEST KURALLARI
+
+Sadece görsel bir prototip üretme.
+Gerçek veri kaydeden çalışan bir uygulama oluştur.
+
+- Boş buton bırakma.
+- Sahte başarı mesajları gösterme.
+- Çalışmayan özellikleri çalışıyor gibi gösterme.
+- Sabit örnek verileri gerçek kullanıcı verileriyle karıştırma.
+- Uygulama kapatılıp açıldığında veriler korunmalı.
+- Kamera ve galeri izinlerini yönet.
+- Konum izinlerini yönet.
+- Hata durumlarında anlaşılır Türkçe mesajlar göster.
+- Kayıt sırasında uygulama kapanırsa taslağı kurtar.
+- Silme işlemlerinde onay ve geri alma sun.
+- Klavye açıldığında giriş alanları görünür kalsın.
+- Fotoğraf yükleme sırasında ilerlemeyi göster.
+- Büyük fotoğraf arşivlerinde performansı test et.
+
+Her geliştirme aşamasının sonunda:
+
+1. Tamamlanan özellikleri listele.
+2. Gerçekten test edilen özellikleri belirt.
+3. Tespit edilen hataları düzelt.
+4. Henüz çalışmayan özellikleri açıkça bildir.
+5. Mevcut çalışan özellikleri bozmadan ilerle.
+
+İlk olarak proje mimarisini, veri modelini, tasarım sistemini ve navigasyonu oluştur.
+
+Ardından ana sayfa, gayrimenkul ekleme, fotoğraf yönetimi, portföy detayları ve kalıcı veri kaydını eksiksiz çalıştır.
+
+Sonrasında müşteri yönetimi, harita, eşleştirme, ilan oluşturma ve diğer modülleri geliştir.
+
+Uygulamanın her aşamasında sadelik, kullanım kolaylığı, veri güvenliği ve performans en önemli öncelikler olsun.
