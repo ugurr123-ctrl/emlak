@@ -31,7 +31,14 @@ with sync_playwright() as p:
     pa.get_by_role('button',name='İleri',exact=True).click();pa.get_by_role('button',name='İleri',exact=True).click();pa.get_by_role('button',name='Aktif Portföy Olarak Kaydet',exact=True).click()
     wait_for(pa,lambda:any(r.get('title')=='OFFICE QA PORTFÖY' for r in (cloud(pa).get('workspace') or {}).get('records',{}).get('properties',[])))
     pa.get_by_role('button',name='Ofis / Ekip').click();pa.get_by_label('Çalışan e-postası').fill(STAFF);pa.get_by_role('button',name='Çalışan daveti oluştur').click()
-    code=pa.locator('p.break-all.text-teal-200.select-all').inner_text(timeout=15000).strip();assert re.fullmatch(r'[A-Za-z0-9_-]{43}',code),code
+    code=pa.get_by_test_id('office-invite-code').inner_text(timeout=15000).strip();assert re.fullmatch(r'[0-9]{6}',code),code
+    assert pa.get_by_role('link',name='E-posta taslağı aç').get_attribute('href').startswith('mailto:')
+    panel=pa.get_by_role('dialog',name='Ofis ve ekip yönetimi')
+    for width,height in [(320,680),(390,844),(430,932),(1280,800)]:
+        pa.set_viewport_size({'width':width,'height':height})
+        box=panel.bounding_box(); assert box['x']>=0 and box['x']+box['width']<=width+1 and box['y']>=0 and box['y']+box['height']<=height+1,box
+        assert panel.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+    pa.set_viewport_size({'width':390,'height':844});pa.get_by_role('button',name='Ofis panelini kapat').click()
     print('PASS owner mobile UI creates property, photo and employee invite',flush=True)
     b=p.chromium.launch(**launch);bctx=b.new_context(viewport={'width':430,'height':932});pb=bctx.new_page();pb.on('pageerror',lambda e:errors.append(str(e)));pb.route('https://**/*',lambda r:r.abort());pb.on('dialog',lambda d:d.accept())
     fill_registration(pb,STAFF,code)
@@ -39,11 +46,11 @@ with sync_playwright() as p:
     assert pb.locator('img[src^="blob:"]').count()>0
     assert cloud(pb)['workspace'] is None
     pb.get_by_role('button',name='Ofis / Ekip').click();assert pb.get_by_text('Kayıtları görüntüleyebilir ve düzenleyebilirsiniz.',exact=False).is_visible();assert not pb.get_by_role('button',name='Çalışan daveti oluştur').is_visible()
-    pb.get_by_role('button',name='Ofis / Ekip').click()
+    pb.get_by_role('button',name='Ofis panelini kapat').click()
     print('PASS separate employee device joins office, sees shared image, no private copy or admin actions',flush=True)
     pb.get_by_role('button',name='Müşteriler',exact=True).click();pb.get_by_role('button',name='Yeni Müşteri',exact=True).click();pb.locator('form').last.locator('input[type=text]').first.fill('OFFICE QA CUSTOMER');pb.locator('form').last.get_by_role('button',name='Kaydet',exact=True).click()
     wait_for(pb,lambda:any(r.get('fullName')=='OFFICE QA CUSTOMER' for r in cloud(pb,True)['workspace']['records']['customers']))
-    pa.get_by_role('button',name='Ofis / Ekip').click();pa.get_by_role('button',name='Müşteriler',exact=True).click();pa.get_by_text('OFFICE QA CUSTOMER',exact=True).wait_for(timeout=40000)
+    pa.get_by_role('button',name='Müşteriler',exact=True).click();pa.get_by_text('OFFICE QA CUSTOMER',exact=True).wait_for(timeout=40000)
     print('PASS employee edits arrive on administrator mobile',flush=True)
     # Owner can revoke from UI, server rejects before staff's UI polls and returns to isolated area.
     pa.get_by_role('button',name='Ofis / Ekip').click();pa.get_by_text(STAFF,exact=True).wait_for(timeout=10000);pa.get_by_role('button',name='Kaldır',exact=True).click()

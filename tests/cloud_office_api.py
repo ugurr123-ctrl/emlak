@@ -1,5 +1,5 @@
 """Run against a fresh synthetic cloud server, never production."""
-import os,json,copy,hashlib,urllib.request,urllib.error,http.cookiejar
+import os,json,copy,re,hashlib,urllib.request,urllib.error,http.cookiejar
 BASE=os.environ.get('MULKPRO_TEST_URL','http://127.0.0.1:3197').rstrip('/')
 TOKEN=os.environ['MULKPRO_SETUP_TOKEN'];PASS='office-qa-password-12345'
 def client():return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -36,6 +36,7 @@ call(C,'workspace',account=c,workspace=a,expected=403)
 call(C,'workspace',workspace=a,expected=403)
 call(C,'workspace',account=a,workspace=a,expected=401)
 invite=call(A,'office/invite','POST',{'email':'Staff@example.invalid'})['token']
+assert re.fullmatch(r'[0-9]{6}',invite)
 assert len(call(A,'office/members')['invites'])==1
 register(D,'wrong@example.invalid',invite,403)
 b=register(B,'staff@example.invalid',invite)['account'];bid=b['id']
@@ -81,3 +82,9 @@ assert call(C,'workspace',account=c,workspace=a)['version']==2
 assert call(A,'workspace')['version']==2
 code=call(A,'office/invite','POST',{'email':'new@example.invalid'})['token'];pending=call(A,'office/members')['invites'][0]['id'];call(A,'office/invites/'+pending,'DELETE');register(D,'new@example.invalid',code,403)
 print('PASS existing account join, independent revocation, no revoked media or writes, canceled invitations')
+# A wrong short code may be guessed only five times per email/hour on both entry paths.
+target='throttle@example.invalid';short=call(A,'office/invite','POST',{'email':target})['token']
+wrong='000000' if short!='000000' else '000001'
+for _ in range(5):register(D,target,wrong,403)
+register(D,target,short,429)
+print('PASS six-digit invitation brute-force rate limit')

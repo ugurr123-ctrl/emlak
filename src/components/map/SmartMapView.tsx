@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { LocalMap } from './LocalMap';
+import { validCoordinates,inMapBounds } from '../../services/mapCoordinates';
 import { PropertyRecord } from '../../types/crm';
 import {
   CATEGORY_LABELS,
@@ -78,10 +79,11 @@ export const SmartMapView: React.FC<SmartMapViewProps> = ({ properties, onSelect
   );
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [gpsNotice, setGpsNotice] = useState('');
+  const [fitRequest,setFitRequest]=useState(0);
 
   const mappable = useMemo(() => {
     return properties.filter((p) => {
-      if (p.location.lat === undefined || p.location.lng === undefined) return false;
+      if (!validCoordinates(p.location.lat,p.location.lng)) return false;
       if (txFilter === 'satilik' && !p.transactionType.includes('satilik')) return false;
       if (txFilter === 'kiralik' && !p.transactionType.includes('kiralik')) return false;
       if (regionQuery.trim()) {
@@ -90,17 +92,10 @@ export const SmartMapView: React.FC<SmartMapViewProps> = ({ properties, onSelect
         if (!hay.includes(regionQuery.trim().toLocaleLowerCase('tr-TR'))) return false;
       }
       if (areaBoundsOnly && mapBounds) {
-        if (
-          p.location.lat > mapBounds.north ||
-          p.location.lat < mapBounds.south ||
-          p.location.lng > mapBounds.east ||
-          p.location.lng < mapBounds.west
-        ) {
-          return false;
-        }
+        if(!inMapBounds(p.location.lat!,p.location.lng!,mapBounds))return false;
       }
       if (userPos && nearbyKm !== null) {
-        const d = haversineKm(userPos.lat, userPos.lng, p.location.lat, p.location.lng);
+        const d = haversineKm(userPos.lat, userPos.lng, p.location.lat!, p.location.lng!);
         if (d > nearbyKm) return false;
       }
       return true;
@@ -115,7 +110,7 @@ export const SmartMapView: React.FC<SmartMapViewProps> = ({ properties, onSelect
         setFlyTarget({ lat: first.location.lat, lng: first.location.lng, zoom: 13 });
       }
     }
-  }, [regionQuery, mappable]);
+  }, [regionQuery]);
 
   const previewProp = useMemo(
     () => mappable.find((p) => p.id === previewId) || null,
@@ -123,7 +118,7 @@ export const SmartMapView: React.FC<SmartMapViewProps> = ({ properties, onSelect
   );
 
   const initialCenter = useMemo(() => {
-    const first = properties.find((p) => p.location.lat !== undefined && p.location.lng !== undefined);
+    const first = properties.find((p) => validCoordinates(p.location.lat,p.location.lng));
     if (first && first.location.lat !== undefined && first.location.lng !== undefined) {
       return { lat: first.location.lat, lng: first.location.lng };
     }
@@ -152,6 +147,8 @@ export const SmartMapView: React.FC<SmartMapViewProps> = ({ properties, onSelect
       (pos) => {
         const pt = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         setUserPos(pt);
+        setNearbyKm(5);
+        setAreaBoundsOnly(false);
         setFlyTarget({ ...pt, zoom: 13 });
         setGpsNotice('');
       },
@@ -232,6 +229,7 @@ export const SmartMapView: React.FC<SmartMapViewProps> = ({ properties, onSelect
         )}
       </div>
 
+      {!apiKey&&<button type="button" onClick={()=>{setAreaBoundsOnly(false);setNearbyKm(null);setTxFilter("all");setRegionQuery("");setFitRequest(x=>x+1);}} className="min-h-10 rounded-xl px-3 border border-slate-200 bg-white dark:bg-[#131E2C] text-xs font-semibold">Tüm portföyleri haritada göster</button>}
       {/* Color legend & count */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#718096] dark:text-slate-400">
         <div className="flex items-center gap-4">
@@ -300,8 +298,8 @@ export const SmartMapView: React.FC<SmartMapViewProps> = ({ properties, onSelect
             })}
           </GoogleMap>
         ) : (
-          <LocalMap center={initialCenter} flyTarget={flyTarget}
-            pins={mappable.map(p => ({id:p.id,lat:p.location.lat!,lng:p.location.lng!,label:formatCompactPrice(p.pricing.listingPrice,p.pricing.currency),rent:p.transactionType.includes('kiralik'),selected:p.id === previewId}))}
+          <LocalMap center={initialCenter} flyTarget={flyTarget} fitRequest={fitRequest}
+            pins={[...mappable.map(p => ({id:p.id,lat:p.location.lat!,lng:p.location.lng!,label:formatCompactPrice(p.pricing.listingPrice,p.pricing.currency),rent:p.transactionType.includes('kiralik'),selected:p.id === previewId})),...(userPos?[{...userPos,id:"user-location",label:"Konumunuz",user:true}]:[])]}
             onPin={setPreviewId} onBounds={setMapBounds}/>
         )}
 

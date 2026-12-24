@@ -80,6 +80,7 @@ export function installCloudCRM(app:express.Express,dataDir:string){
   CREATE TABLE IF NOT EXISTS invites(token_hash TEXT PRIMARY KEY,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS office_memberships(owner_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,member_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,created INTEGER NOT NULL,PRIMARY KEY(owner_id,member_id),CHECK(owner_id<>member_id));
   CREATE TABLE IF NOT EXISTS office_invites(id TEXT PRIMARY KEY,token_hash TEXT UNIQUE NOT NULL,owner_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,email TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS office_invite_attempts(email_key TEXT PRIMARY KEY,failures INTEGER NOT NULL,expires INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS office_member_idx ON office_memberships(member_id);
   CREATE INDEX IF NOT EXISTS office_invite_idx ON office_invites(owner_id,expires);`);
   const now=()=>Date.now();
@@ -125,7 +126,22 @@ export function installCloudCRM(app:express.Express,dataDir:string){
   function ownerOnly(req:Request,res:Response,next:NextFunction){
     requireWorkspace(req,res,()=>{if(res.locals.officeStaff)return void makeError(res,403,'Bu işlem ofis yöneticisine aittir.');next();});
   }
-  function officeInvite(token:string,email:string){return db.prepare('SELECT id,owner_id FROM office_invites WHERE token_hash=? AND email=? AND expires>? AND used=0').get(hash(token),email,now()) as {id:string;owner_id:string}|undefined;}
+  const sixDigits=(token:string)=>/^\d{6}$/.test(token);
+  const officeTokenHash=(token:string,email:string)=>sixDigits(token)?crypto.createHmac('sha256',key).update('office-invite-v2:'+email+':'+token).digest('hex'):hash(token);
+  const inviteEmailKey=(email:string)=>crypto.createHmac('sha256',key).update('office-attempt-v2:'+email).digest('hex');
+  function inviteLocked(email:string){
+    db.prepare('DELETE FROM office_invite_attempts WHERE expires<=?').run(now());
+    const entry=db.prepare('SELECT failures,expires FROM office_invite_attempts WHERE email_key=?').get(inviteEmailKey(email)) as {failures:number,expires:number}|undefined;
+    return entry?entry.expires>now()&&entry.failures>=5:Number((db.prepare('SELECT count(*) AS n FROM office_invite_attempts').get() as any).n)>=10000;
+  }
+  function inviteFailed(email:string){
+    const at=now();
+    db.prepare('DELETE FROM office_invite_attempts WHERE expires<=?').run(at);
+    if(Number((db.prepare('SELECT count(*) AS n FROM office_invite_attempts').get() as any).n)>=10000)return;
+    db.prepare('INSERT INTO office_invite_attempts VALUES(?,1,?) ON CONFLICT(email_key) DO UPDATE SET failures=failures+1').run(inviteEmailKey(email),at+3600000);
+  }
+  function officeInvite(token:string,email:string){return db.prepare('SELECT id,owner_id FROM office_invites WHERE token_hash=? AND email=? AND expires>? AND used=0').get(officeTokenHash(token,email),email,now()) as {id:string;owner_id:string}|undefined;}
+
   function acceptOffice(invite:{id:string;owner_id:string},memberId:string){
     if(invite.owner_id===memberId)throw Error('own office');
     if(Number((db.prepare('SELECT count(*) AS n FROM office_memberships WHERE owner_id=?').get(invite.owner_id) as any).n)>=100&&!db.prepare('SELECT 1 FROM office_memberships WHERE owner_id=? AND member_id=?').get(invite.owner_id,memberId))throw Error('office full');
@@ -143,9 +159,11 @@ export function installCloudCRM(app:express.Express,dataDir:string){
   router.get('/status',(req,res)=>{const acc=getAccount(req);res.json({enabled:true,setupAvailable:count()===0&&setupToken.length>=32,account:acc?publicAccount(acc):null});});
   router.post('/register',rate,express.json({limit:'8kb'}),async(req,res)=>{
     const email=emailNorm(req.body?.email),password=req.body?.password,token=typeof req.body?.token==='string'?req.body.token:'';
-    if(!email||!passwordOK(password)||token.length<32||token.length>128)return makeError(res,400,'E-posta, en az 12 karakterli şifre ve davet kodu gerekli.');
+    if(!email||!passwordOK(password)||(!sixDigits(token)&&(token.length<32||token.length>128)))return makeError(res,400,'E-posta, en az 12 karakterli şifre ve davet kodu gerekli.');
+    if(sixDigits(token)&&inviteLocked(email))return makeError(res,429,'Çok fazla davet kodu denemesi. Daha sonra tekrar deneyin.');
     const first=count()===0&&setupToken.length>=32&&equal(token,setupToken);
     const shared=!first?officeInvite(token,email):undefined;
+    if(sixDigits(token)&&!shared){inviteFailed(email);return makeError(res,403,'Davet kodu geçersiz veya süresi dolmuş.');}
     if(!first&&!shared&&!db.prepare('SELECT 1 FROM invites WHERE token_hash=? AND expires>? AND used=0').get(hash(token),now()))return makeError(res,403,'Kurulum/davet kodu geçersiz.');
     try{
       const salt=crypto.randomBytes(16).toString('hex');
@@ -156,7 +174,7 @@ export function installCloudCRM(app:express.Express,dataDir:string){
         if(first&&count()!==0)throw Error('setup consumed');
         if(!first&&!shared&&Number(db.prepare('UPDATE invites SET used=1 WHERE token_hash=? AND expires>? AND used=0').run(hash(token),now()).changes)!==1)throw Error('invite consumed');
         db.prepare('INSERT INTO accounts VALUES (?,?,?,?,?,?)').run(acc.id,acc.email,acc.role,acc.salt,acc.password_hash,now());
-        if(shared)acceptOffice(shared,acc.id);
+        if(shared){acceptOffice(shared,acc.id);db.prepare('DELETE FROM office_invite_attempts WHERE email_key=?').run(inviteEmailKey(email));}
         db.exec('COMMIT');
       }catch(e){db.exec('ROLLBACK');return makeError(res,409,'Hesap oluşturulamadı veya kod kullanıldı.');}
       issueSession(acc,res);
@@ -188,19 +206,22 @@ export function installCloudCRM(app:express.Express,dataDir:string){
     const row=getRow(acc.id);
     if(!row||!decrypt(row,acc.id).records.agencies?.length)return makeError(res,409,'Önce ofis kayıtlarınızı sunucuya eşitleyin.');
     if(Number((db.prepare('SELECT count(*) AS n FROM office_memberships WHERE owner_id=?').get(acc.id) as any).n)>=100)return makeError(res,409,'Ofis çalışan sınırı 100 kişi.');
-    const token=random(),expires=now()+24*3600000;
+    let token='';const expires=now()+24*3600000;
     db.exec('BEGIN IMMEDIATE');try{
       db.prepare('DELETE FROM office_invites WHERE owner_id=? AND (email=? OR expires<=?)').run(acc.id,email,now());
       if(Number((db.prepare('SELECT count(*) AS n FROM office_invites WHERE owner_id=? AND used=0 AND expires>?').get(acc.id,now()) as any).n)>=100){db.exec('ROLLBACK');return makeError(res,429,'Bekleyen davet sınırına ulaşıldı.');}
-      db.prepare('INSERT INTO office_invites VALUES (?,?,?,?,?,0)').run(crypto.randomUUID(),hash(token),acc.id,email,expires);db.exec('COMMIT');
+      for(let i=0;i<25;i++){const candidate=String(crypto.randomInt(0,1000000)).padStart(6,'0');if(!db.prepare('SELECT 1 FROM office_invites WHERE token_hash=?').get(officeTokenHash(candidate,email))){token=candidate;break;}}
+      if(!token)throw Error('code collision');
+      db.prepare('INSERT INTO office_invites VALUES (?,?,?,?,?,0)').run(crypto.randomUUID(),officeTokenHash(token,email),acc.id,email,expires);db.exec('COMMIT');
     }catch{db.exec('ROLLBACK');return makeError(res,500,'Davet oluşturulamadı.');}
     res.json({token,expiresInHours:24,email});
   });
-  router.post('/office/join',express.json({limit:'8kb'}),requireAccount,(req,res)=>{
+  router.post('/office/join',rate,express.json({limit:'8kb'}),requireAccount,(req,res)=>{
     const acc=res.locals.account as Account,token=typeof req.body?.token==='string'?req.body.token:'';
-    if(token.length!==43)return makeError(res,400,'Geçerli davet kodu girin.');
-    const invite=officeInvite(token,acc.email);if(!invite||invite.owner_id===acc.id)return makeError(res,403,'Davet geçersiz, süresi doldu veya başka e-posta adresine ait.');
-    db.exec('BEGIN IMMEDIATE');try{acceptOffice(invite,acc.id);db.exec('COMMIT');}catch{db.exec('ROLLBACK');return makeError(res,409,'Davet kullanılamadı.');}
+    if(!sixDigits(token)&&token.length!==43)return makeError(res,400,'Geçerli davet kodu girin.');
+    if(sixDigits(token)&&inviteLocked(acc.email))return makeError(res,429,'Çok fazla davet kodu denemesi. Daha sonra tekrar deneyin.');
+    const invite=officeInvite(token,acc.email);if(!invite||invite.owner_id===acc.id){if(sixDigits(token))inviteFailed(acc.email);return makeError(res,403,'Davet geçersiz, süresi doldu veya başka e-posta adresine ait.');}
+    db.exec('BEGIN IMMEDIATE');try{acceptOffice(invite,acc.id);db.prepare('DELETE FROM office_invite_attempts WHERE email_key=?').run(inviteEmailKey(acc.email));db.exec('COMMIT');}catch{db.exec('ROLLBACK');return makeError(res,409,'Davet kullanılamadı.');}
     res.json({account:publicAccount(acc),workspaceId:invite.owner_id});
   });
   router.delete('/office/invites/:id',ownerOnly,(req,res)=>{

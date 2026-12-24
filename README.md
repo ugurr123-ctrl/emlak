@@ -78,3 +78,16 @@ yönlendirilmelidir; mevcut iOS istemcisi yönlendirmeleri kabul etmediğinden e
 adresi yönlendirmeyin veya kapatmayın. Tarayıcı yerel verileri alan adına
 özeldir; taşınmadan önce eşitleme/yedekleme yapılmalı, yeni adreste yeniden
 giriş yapılmalıdır. Bu güncelleme TestFlight derlemesini başlatmaz.
+
+### Harita ve ofis davetleri
+İlk girişte bir defa cihaz konum izni önerilir; reddeden kullanıcı tüm manuel
+işlevlere erişir. Sokak haritası ilk kullanımda açık bir kullanıcı seçimiyle
+etkinleştirilir ve cihazda hatırlanır. GPS ve koordinat/harita bağlantısıyla
+yer işaretleme, kayıtlı portföy filtreleme ve OSM görüntüleme ayrı çalışır.
+Google Maps API anahtarı olmadan uygulama içi adres otomatik tamamlama yoktur;
+adres arama bağlantısı harici haritayı açar.
+Ofis davetleri altı rakamlı, 24 saat geçerli, e-posta bağlı ve tek kullanımlıktır.
+Başarısız kısa kod denemeleri e-posta bazında veritabanında sınırlanır. Önceki
+uzun kodlar ve ayrı hesap/ilk kurulum kodları geriye uyumlu kalır.
+E-posta taslağı kullanıcının cihazındaki posta uygulamasında açılır; otomatik
+SMTP gönderimi yapılandırılmamıştır.

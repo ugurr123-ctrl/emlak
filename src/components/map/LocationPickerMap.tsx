@@ -9,6 +9,7 @@ import {
 } from '@vis.gl/react-google-maps';
 import { Crosshair, MapPin, Search } from 'lucide-react';
 import { LocalMap } from './LocalMap';
+import { parseMapCoordinates, validCoordinates } from '../../services/mapCoordinates';
 import { PropertyLocation } from '../../types/crm';
 
 interface LocationPickerMapProps {
@@ -71,13 +72,16 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({ location, 
   const [suggestions, setSuggestions] = useState<PlaceAutocompleteSuggestionItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [gpsStatus, setGpsStatus] = useState<string>('');
+  const [coordinateText,setCoordinateText]=useState('');
+  const [coordinateNotice,setCoordinateNotice]=useState('');
+  const [flyTarget,setFlyTarget]=useState<{lat:number;lng:number;zoom:number}|null>(null);
 
   const sessionTokenRef = useRef<unknown>(null);
   const lastKeyRef = useRef<string>('');
 
   const currentPos =
-    location.lat !== undefined && location.lng !== undefined
-      ? { lat: location.lat, lng: location.lng }
+    validCoordinates(location.lat,location.lng)
+      ? { lat: location.lat!, lng: location.lng! }
       : DEFAULT_CENTER;
 
   // Debounced Places API (New) AutocompleteSuggestion
@@ -171,13 +175,15 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({ location, 
       setGpsStatus('Cihazınız konum servisini desteklemiyor.');
       return;
     }
+    setCoordinateNotice('');
     setGpsStatus('GPS konumu alınıyor...');
     getCurrentLocation(
       (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
         onChange({ lat, lng });
-        setGpsStatus(`Konum alındı (${lat}, ${lng}). Haritadaki işarete dokunarak hassas ayar yapabilirsiniz.`);
+        setFlyTarget({lat,lng,zoom:17});
+        setGpsStatus(`Konum alındı. Haritaya dokunarak hassas ayar yapabilirsiniz.`);
       },
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
@@ -204,14 +210,14 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({ location, 
     <div className="space-y-3">
       {/* Search + GPS Controls */}
       <div className="flex flex-col sm:flex-row gap-2">
-        <div className="relative flex-1">
+        <div className="relative flex-1" style={apiKey?undefined:{display:"none"}}>
           <Search className="w-4 h-4 text-[#718096] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             disabled={!apiKey}
-            placeholder={apiKey ? "Mahalle, cadde veya site adı ara..." : "Adres aşağıdaki alanlardan girilebilir"}
+            placeholder={apiKey ? "Mahalle, cadde veya site adı ara..." : "Adres aramak için harita bağlantısını kullanın"}
             className="w-full min-h-[46px] pl-10 pr-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#182230] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#167D70]"
           />
           {suggestions.length > 0 && (
@@ -290,7 +296,7 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({ location, 
             )}
           </GoogleMap>
         ) : (
-          <LocalMap center={currentPos} zoom={location.lat !== undefined ? 15 : 11}
+          <LocalMap center={currentPos} zoom={location.lat !== undefined ? 15 : 11} flyTarget={flyTarget}
             pins={location.lat !== undefined && location.lng !== undefined ? [{...currentPos,id:'property',label:'Portföy Konumu'}] : []}
             onPick={onChange}/>
         )}
@@ -304,6 +310,16 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({ location, 
           </span>
         )}
       </p>
+      {!apiKey && <div className="rounded-xl border border-slate-200 bg-white dark:bg-slate-900 p-3 space-y-2">
+        <label className="text-xs font-semibold block">Koordinat veya harita bağlantısı
+          <input value={coordinateText} onChange={e=>setCoordinateText(e.target.value)} placeholder="40.915, 29.21 veya Google Maps bağlantısı" className="block w-full mt-1 min-h-[42px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent text-base"/>
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!coordinateText.trim()} onClick={()=>{const point=parseMapCoordinates(coordinateText);if(!point){setCoordinateNotice('Geçerli koordinat veya koordinat içeren tam harita bağlantısı girin. Kısa bağlantılar desteklenmez.');return;}onChange(point);setFlyTarget({...point,zoom:17});setGpsStatus("");setCoordinateNotice('Konum işaretlendi.');}} className="rounded-lg px-3 py-2 bg-[#167D70] text-white text-xs font-semibold disabled:opacity-50">Konumu işaretle</button>
+          <a href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" className="rounded-lg px-3 py-2 border border-slate-200 text-xs font-semibold">Google Haritalar’da adres ara</a>
+        </div>
+        {coordinateNotice&&<p role="status" className="text-xs text-slate-600 dark:text-slate-300">{coordinateNotice}</p>}
+      </div>}
     </div>
   );
 };

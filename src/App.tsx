@@ -14,6 +14,7 @@ import { AppointmentFormModal } from './components/calendar/CalendarView';
 import { MenuAndSettings } from './components/menu/MenuAndSettings';
 import { OnboardingFlow } from './components/onboarding/OnboardingFlow';
 import { initServiceWorker } from './services/pushNotifications';
+import { LocationPermissionPrompt } from './components/map/LocationPermissionPrompt';
 import { CloudAccountGate, CloudSyncBar } from './components/cloud/CloudAccountGate';
 
 function CRMWorkspaceRouter() {
@@ -121,6 +122,7 @@ function AppWithMaps() {
   const appTree = (
     <CRMProvider>
       <CloudSyncBar/>
+      <LocationPermissionPrompt/>
       {mapsQuotaReached && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
           <span>
