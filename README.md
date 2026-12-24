@@ -91,3 +91,24 @@ Başarısız kısa kod denemeleri e-posta bazında veritabanında sınırlanır.
 uzun kodlar ve ayrı hesap/ilk kurulum kodları geriye uyumlu kalır.
 E-posta taslağı kullanıcının cihazındaki posta uygulamasında açılır; otomatik
 SMTP gönderimi yapılandırılmamıştır.
+
+### Fotoğraf çekim stüdyosu
+Tekli çekim başarılı kayıt sonrası kapanır; seri çekim açık kalır ve fotoğraf
+sayısını yalnızca başarılı yerel kayıttan sonra artırır. Cihaz kamerası /
+dosya seçimi alternatif olarak her zaman kullanılabilir. Ön/arka kamera ve
+cihaz seçimi, 1–4× dijital yakınlaştırma, 90° döndürme, 4:3/3:4/16:9/1:1
+kadraj ve ızgara, desteklenirse kamera ışığı; yatay/dikey uyumlu önizleme.
+Kayıt gerçek kamera karesini seçilen kadrajla JPEG 0.95 olarak oluşturur;
+galeriden seçilen orijinal dosyalar değişmeden, ayrı küçük önizlemeyle saklanır.
+MIME eksikse bilinen fotoğraf uzantısı kullanılabilir; hatalı dosya diğer
+geçerli fotoğrafların kaydını engellemez. Kamera izni yalnızca açık kamera
+ekranında istenir, kapatıldığında veya sayfa gizlendiğinde akış durur.
+Fiziksel iPhone kamera ve galeri davranışı TestFlight'ta ayrıca doğrulanmalıdır.
+
+### Sahibinden ilan hazırlığı
+Portföy detayında İlan Oluşturucu > Sahibinden hazırlığı sekmesi, yapılandırılmış
+kategori, fiyat, konum, özellik, tapu alanları; düzenlenebilir açıklama/başlık,
+zengin metin veya düz metin kopyalama ve orijinal fotoğraf ZIP'i sağlar.
+Eksikleri belirtir, girilmeyen özellikleri tahmin etmez; özel müşteri, sahip,
+tapu notu, tam adres ve komisyon bilgilerini otomatik kopyalamaz. Resmi API
+entegrasyonu ve otomatik yayın yoktur. EİDS ve yayınlama portal üzerinden doğrulanır.

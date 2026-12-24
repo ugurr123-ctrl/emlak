@@ -25,7 +25,7 @@ with sync_playwright() as p:
     pa.get_by_role('button',name='İleri',exact=True).click()
     pa.get_by_placeholder('Örn: Darıca Bayramoğlu Deniz Manzaralı 3+1 Daire').fill('CLOUD QA PORTFÖY')
     pa.get_by_role('button',name='İleri',exact=True).click();pa.get_by_role('button',name='İleri',exact=True).click()
-    pa.locator('input[type=file][accept="image/*"]').nth(1).set_input_files({'name':'cloudtest.png','mimeType':'image/png','buffer':PNG});pa.wait_for_timeout(800)
+    pa.locator('input[type=file][accept^="image/*"]').nth(1).set_input_files({'name':'cloudtest.png','mimeType':'image/png','buffer':PNG});pa.wait_for_timeout(800)
     pa.get_by_role('button',name='İleri',exact=True).click();pa.get_by_placeholder('0',exact=True).fill('4500000')
     pa.get_by_role('button',name='İleri',exact=True).click();pa.get_by_role('button',name='İleri',exact=True).click()
     pa.get_by_role('button',name='Aktif Portföy Olarak Kaydet',exact=True).click()

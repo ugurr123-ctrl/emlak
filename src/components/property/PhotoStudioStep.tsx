@@ -19,6 +19,7 @@ import { generateId } from '../../constants/catalog';
 import { saveMediaAsset } from '../../db/indexedDb';
 import { MediaImage, MediaVideo } from '../common/MediaImage';
 import { ContinuousCamera } from './ContinuousCamera';
+import { normalizePhotoFile } from '../../services/photoCapture';
 
 interface PhotoStudioStepProps {
   agencyId: string;
@@ -57,6 +58,8 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
   const [lightboxMediaId, setLightboxMediaId] = useState<string | null>(null);
 
   const [cameraRoomId,setCameraRoomId]=useState<string|null>(null);
+  const [cameraMode,setCameraMode]=useState<'single'|'series'>('series');
+  const pendingPhotoRoom=useRef<string|null>(null);
   const [photoError,setPhotoError]=useState('');
   const processing=useRef(false);
   const roomRef=useRef(photoRooms);roomRef.current=photoRooms;
@@ -70,25 +73,32 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
   const missingRequiredRooms = photoRooms.filter((r) => r.required && r.mediaIds.length === 0);
 
   const addPhotoFiles = async (files: File[],roomId:string) => {
-    const list=files.filter(f=>f.type.startsWith('image/'));if(!list.length||processing.current)return;
+    if(!files.length)return;
+    if(processing.current)throw Error('Önceki fotoğraflar kaydediliyor. Lütfen bekleyin.');
     processing.current=true;onBusyChange(true);
-    setPhotoError('');setUploadProgress({done:0,total:list.length});
+    setPhotoError('');setUploadProgress({done:0,total:files.length});
+    let failures=0,saved=0,lastFailure='';
     try{
-      for(let i=0;i<list.length;i++){
-        if(!roomRef.current.some(r=>r.id===roomId))throw Error('Çekim alanı bulunamadı.');
-        const file=list[i],asset=await saveMediaAsset({agencyId,propertyId,kind:'photo',file,fileName:file.name||`foto_${Date.now()}_${i}.jpg`,mimeType:file.type});
-        onMediaAdded(asset.id);
-        const updated=roomRef.current.map(r=>r.id===roomId?{...r,mediaIds:[...r.mediaIds,asset.id]}:r);
-        roomRef.current=updated;onChangeRooms(updated);
-        if(!coverRef.current){coverRef.current=asset.id;onChangeCover(asset.id);}
-        setUploadProgress({done:i+1,total:list.length});
+      for(let i=0;i<files.length;i++){
+        try{
+          if(!roomRef.current.some(r=>r.id===roomId))throw Error('Çekim alanı bulunamadı.');
+          const file=normalizePhotoFile(files[i]),asset=await saveMediaAsset({agencyId,propertyId,kind:'photo',file,fileName:file.name,mimeType:file.type});
+          onMediaAdded(asset.id);
+          const updated=roomRef.current.map(r=>r.id===roomId?{...r,mediaIds:[...r.mediaIds,asset.id]}:r);
+          roomRef.current=updated;onChangeRooms(updated);
+          if(!coverRef.current){coverRef.current=asset.id;onChangeCover(asset.id);}
+          saved++;
+        }catch(e){failures++;lastFailure=e instanceof Error?e.message:'Dosya kaydedilemedi.';}
+        setUploadProgress({done:i+1,total:files.length});
       }
-    }catch(e){setPhotoError('Bazı fotoğraflar kaydedilemedi. Kaydedilenler korundu. Tekrar deneyin.');throw e;}
-    finally{processing.current=false;onBusyChange(false);setUploadProgress(null);}
+      if(failures){const msg=`${saved} fotoğraf kaydedildi, ${failures} eklenemedi. ${lastFailure}`;setPhotoError(msg);throw Error(msg);}
+    }finally{processing.current=false;onBusyChange(false);setUploadProgress(null);}
   };
   const handlePhotoFiles=(files:FileList|null)=>{
-    if(!activeRoom||!files?.length)return;
-    void addPhotoFiles(Array.from(files),activeRoom.id).catch(()=>{});
+    const roomId=pendingPhotoRoom.current||activeRoom?.id;pendingPhotoRoom.current=null;
+    if(!roomId||!files?.length)return;
+    const selected=Array.from(files);
+    void addPhotoFiles(selected,roomId).catch(e=>setPhotoError(e instanceof Error?e.message:'Fotoğraf eklenemedi.'));
   };
 
   const handleVideoFiles = async (files: FileList | null) => {
@@ -196,7 +206,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
 
   return (
     <div className="space-y-5">
-      {cameraRoomId&&<ContinuousCamera title={photoRooms.find(r=>r.id===cameraRoomId)?.name||'Portföy fotoğrafı'} onShot={file=>addPhotoFiles([file],cameraRoomId)} onClose={()=>setCameraRoomId(null)} onFallback={()=>{setCameraRoomId(null);cameraInputRef.current?.click();}}/>}
+      {cameraRoomId&&<ContinuousCamera mode={cameraMode} title={photoRooms.find(r=>r.id===cameraRoomId)?.name||'Portföy fotoğrafı'} onShot={file=>addPhotoFiles([file],cameraRoomId)} onClose={()=>setCameraRoomId(null)} onFallback={()=>{pendingPhotoRoom.current=cameraRoomId;setCameraRoomId(null);cameraInputRef.current?.click();}}/>}
       {photoError&&<p role="alert" className="text-sm text-red-600">{photoError}</p>}
       {/* Progress & Missing checklist banner */}
       <div className="bg-slate-50 dark:bg-slate-900/70 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
@@ -249,7 +259,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
               <input
                 ref={galleryInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,.heic,.heif,.avif,.jpg,.jpeg,.png,.webp"
                 multiple
                 className="hidden"
                 onChange={(e) => {
@@ -268,20 +278,23 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
                 }}
               />
 
+              <button type="button" disabled={!!uploadProgress} onClick={()=>{setCameraMode('single');setCameraRoomId(activeRoom.id);}} className="min-h-[52px] flex-1 basis-[120px] px-3 rounded-xl border border-teal-300 bg-teal-50 text-[#167D70] text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40">
+                <Camera className="w-4 h-4"/> Tek Fotoğraf Çek
+              </button>
               <button
                 type="button"
-                onClick={() => setCameraRoomId(activeRoom.id)}
+                onClick={() => {setCameraMode('series');setCameraRoomId(activeRoom.id);}}
                 disabled={!!uploadProgress}
-                className="flex-1 min-h-[52px] px-3 rounded-xl bg-[#167D70] text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
+                className="flex-1 basis-[120px] min-h-[52px] px-3 rounded-xl bg-[#167D70] text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
               >
                 <Camera className="w-4 h-4" />
                 <span>Seri Fotoğraf Çek</span>
               </button>
               <button
                 type="button"
-                onClick={() => galleryInputRef.current?.click()}
+                onClick={() => {pendingPhotoRoom.current=activeRoom.id;galleryInputRef.current?.click();}}
                 disabled={!!uploadProgress}
-                className="flex-1 min-h-[52px] px-3 rounded-xl bg-[#122B40] text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
+                className="flex-1 basis-[120px] min-h-[52px] px-3 rounded-xl bg-[#122B40] text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
               >
                 <ImagePlus className="w-4 h-4" />
                 <span>Galeriden Toplu Seç</span>

@@ -167,40 +167,23 @@ export async function createImageThumbnail(
   return new Promise((resolve) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
+    let done=false;
+    const finish=(blob:Blob)=>{if(done)return;done=true;window.clearTimeout(timer);img.onload=null;img.onerror=null;URL.revokeObjectURL(url);resolve(blob);};
+    const timer=window.setTimeout(()=>finish(file),8000);
     img.onload = () => {
-      URL.revokeObjectURL(url);
-      let { width, height } = img;
-      if (width > maxDimension || height > maxDimension) {
-        if (width > height) {
-          height = Math.round((height * maxDimension) / width);
-          width = maxDimension;
-        } else {
-          width = Math.round((width * maxDimension) / height);
-          height = maxDimension;
-        }
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, width);
-      canvas.height = Math.max(1, height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        resolve(file);
-        return;
-      }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob(
-        (blob) => {
-          resolve(blob || file);
-        },
-        'image/jpeg',
-        quality
-      );
+      if(done)return;
+      try{
+        let width=img.naturalWidth,height=img.naturalHeight;
+        if(!width||!height){finish(file);return;}
+        const ratio=Math.min(1,maxDimension/Math.max(width,height));width=Math.max(1,Math.round(width*ratio));height=Math.max(1,Math.round(height*ratio));
+        const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+        const ctx=canvas.getContext('2d');if(!ctx){finish(file);return;}
+        ctx.drawImage(img,0,0,width,height);
+        canvas.toBlob(blob=>{canvas.width=canvas.height=1;finish(blob||file);},'image/jpeg',quality);
+      }catch{finish(file);}
     };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(file);
-    };
-    img.src = url;
+    img.onerror=()=>finish(file);
+    img.src=url;
   });
 }
 
@@ -217,7 +200,8 @@ export async function saveMediaAsset(params: {
   let thumbnailBlob: Blob | undefined;
   if (params.kind === 'photo' || params.kind === 'logo' || params.kind === 'avatar') {
     if (mime.startsWith('image/')) {
-      thumbnailBlob = await createImageThumbnail(params.file, params.kind === 'photo' ? 720 : 256);
+      const thumbnail=await createImageThumbnail(params.file, params.kind === 'photo' ? 720 : 256);
+      if(thumbnail!==params.file)thumbnailBlob=thumbnail;
     }
   }
   const record: MediaAssetRecord = {

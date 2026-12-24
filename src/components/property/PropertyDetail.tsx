@@ -39,6 +39,7 @@ import {
 } from '../../constants/catalog';
 import { PropertyDocument, PropertyStatus } from '../../types/crm';
 import { MediaImage, MediaVideo } from '../common/MediaImage';
+import { SahibindenListingPanel } from './SahibindenListingPanel';
 import { getMediaAsset,deletePropertyPhotos,enqueueSync } from '../../db/indexedDb';
 import { findMatchesForProperty } from '../../services/matchingEngine';
 import {
@@ -84,6 +85,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
   const [galleryProgress,setGalleryProgress]=useState({finished:0,total:0});
   const [confirmPhotoDelete,setConfirmPhotoDelete]=useState(false);
   const [listingStyle, setListingStyle] = useState<ListingStyle>('profesyonel');
+  const [portalMode,setPortalMode]=useState(false);
   const [listingFormat, setListingFormat] = useState<
     'description' | 'coloredHtml' | 'whatsappText' | 'instagramCaption' | 'shortSocial'
   >('description');
@@ -106,7 +108,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
 
   useEffect(() => {
     setEditedCopy('');
-    setSubTab('overview');
+    setSubTab('overview');setPortalMode(false);
     setPhotoSelection(false);setSelectedPhotos([]);setConfirmPhotoDelete(false);
   }, [propertyId]);
 
@@ -169,9 +171,9 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
   const handleCopy = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      showToast(`${label} panoya kopyalandı.`, 'success');
+      showToast(`${label} panoya kopyalandı.`, 'success');return true;
     } catch {
-      showToast('Panoya kopyalanamadı. Metni seçip kopyalayabilirsiniz.', 'warning');
+      showToast('Panoya kopyalanamadı. Metni seçip kopyalayabilirsiniz.', 'warning');return false;
     }
   };
 
@@ -776,6 +778,11 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 dark:bg-slate-900 p-1.5">
+            <button type="button" aria-pressed={!portalMode} onClick={()=>setPortalMode(false)} className={`min-h-11 rounded-xl font-semibold text-xs ${!portalMode?'bg-white dark:bg-[#167D70] shadow':'text-slate-500'}`}>Genel ilan metni</button>
+            <button type="button" aria-pressed={portalMode} onClick={()=>setPortalMode(true)} className={`min-h-11 rounded-xl font-bold text-xs ${portalMode?'bg-amber-400 text-slate-900 shadow':'text-slate-500'}`}>Sahibinden hazırlığı</button>
+          </div>
+          {portalMode?<SahibindenListingPanel key={property.id} property={property} agency={agency} busy={!!photoAction} downloadPhotos={()=>void handleExportZip(undefined,'original')} selectPhotos={()=>{setSubTab('photos');setPhotoSelection(true);setSelectedPhotos([]);}} onCopy={handleCopy}/>:<>
           {/* 5 Writing Styles */}
           <div className="flex flex-wrap gap-2">
             {(Object.keys(LISTING_STYLE_LABELS) as ListingStyle[]).map((st) => (
@@ -874,6 +881,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
               <span>PDF Portföy Sunumu İndir</span>
             </button>
           </div>
+          </>}
         </div>
       )}
 

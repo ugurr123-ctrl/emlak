@@ -27,7 +27,7 @@ with sync_playwright() as p:
     page.get_by_role('button',name='İleri',exact=True).click()
     page.get_by_text('Asansör',exact=True).click()
     page.get_by_role('button',name='İleri',exact=True).click()
-    page.locator('input[type=file][accept="image/*"]').nth(1).set_input_files({'name':'test.png','mimeType':'image/png','buffer':PNG})
+    page.locator('input[type=file][accept^="image/*"]').nth(1).set_input_files({'name':'test.png','mimeType':'image/png','buffer':PNG})
     page.wait_for_timeout(800)
     assert len(db_rows(page,'mediaBlobs'))==1
     page.get_by_role('button',name='İleri',exact=True).click()

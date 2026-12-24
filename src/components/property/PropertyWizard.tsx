@@ -59,6 +59,7 @@ import {
 import { LocationPickerMap } from '../map/LocationPickerMap';
 import { PhotoStudioStep } from './PhotoStudioStep';
 import { ContinuousCamera } from './ContinuousCamera';
+import { normalizePhotoFile } from '../../services/photoCapture';
 import { deleteMediaAsset, saveMediaAsset, commitPropertyMediaEdit,discardUnreferencedPropertyMedia } from '../../db/indexedDb';
 
 const CATEGORY_CARDS: { id: PropertyCategory; label: string; icon: React.ElementType }[] = [
@@ -166,6 +167,7 @@ export const PropertyWizard: React.FC = () => {
   const quickCamRef = useRef<HTMLInputElement>(null);
   const quickGalleryRef=useRef<HTMLInputElement>(null);
   const [quickCamera,setQuickCamera]=useState(false);
+  const [quickCameraMode,setQuickCameraMode]=useState<'single'|'series'>('series');
   const [quickPhotoBusy,setQuickPhotoBusy]=useState(false);
   const [mediaBusy,setMediaBusy]=useState(false);
   const mediaBusyRef=useRef(false);
@@ -375,22 +377,23 @@ export const PropertyWizard: React.FC = () => {
   };
 
   const handleQuickPhotoUpload = async (files: FileList | File[] | null) => {
-    if (!files || files.length === 0||mediaBusyRef.current) return;
-    updateMediaBusy(true);
-    try{for (const file of Array.from(files)) {
-      if (!file.type.startsWith('image/')) continue;
-      const asset = await saveMediaAsset({
-        agencyId: agency.id, propertyId: form.id, kind: 'photo',
-        file, fileName: file.name || `hizli_${Date.now()}.jpg`,
-      });
-      addedMedia.current.add(asset.id);
-      setForm((prev) => {
-        const rooms = [...prev.photoRooms];
-        if (!rooms.length) rooms.push({id:'genel',name:'Genel',mediaIds:[asset.id]});
-        else rooms[0] = {...rooms[0],mediaIds:[...rooms[0].mediaIds,asset.id]};
-        return {...prev,photoRooms:rooms,coverMediaId:prev.coverMediaId||asset.id};
-      });
-    }}finally{updateMediaBusy(false);}
+    if (!files || files.length === 0) return;
+    if(mediaBusyRef.current)throw Error('Önceki fotoğraflar kaydediliyor. Lütfen bekleyin.');
+    updateMediaBusy(true);let saved=0,failed=0,lastFailure='';
+    try{for (const source of Array.from(files)) {
+      try{
+        const file=normalizePhotoFile(source);
+        const asset = await saveMediaAsset({agencyId:agency.id,propertyId:form.id,kind:'photo',file,fileName:file.name,mimeType:file.type});
+        addedMedia.current.add(asset.id);
+        setForm((prev) => {
+          const rooms = [...prev.photoRooms];
+          if (!rooms.length) rooms.push({id:'genel',name:'Genel',mediaIds:[asset.id]});
+          else rooms[0] = {...rooms[0],mediaIds:[...rooms[0].mediaIds,asset.id]};
+          return {...prev,photoRooms:rooms,coverMediaId:prev.coverMediaId||asset.id};
+        });saved++;
+      }catch(e){failed++;lastFailure=e instanceof Error?e.message:'Dosya kaydedilemedi.';}
+    }if(failed)throw Error(`${saved} fotoğraf kaydedildi, ${failed} eklenemedi. ${lastFailure}`);}
+    finally{updateMediaBusy(false);}
   };
 
   const handleDocumentUpload = async (files: FileList | null) => {
@@ -527,7 +530,7 @@ export const PropertyWizard: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-50 bg-[#F5F7FA] dark:bg-[#0B131E] flex flex-col overflow-hidden">
-      {quickCamera&&<ContinuousCamera title="Hızlı portföy fotoğrafı" onShot={file=>handleQuickPhotoUpload([file])} onClose={()=>setQuickCamera(false)} onFallback={()=>{setQuickCamera(false);quickCamRef.current?.click();}}/>}
+      {quickCamera&&<ContinuousCamera mode={quickCameraMode} title="Hızlı portföy fotoğrafı" onShot={file=>handleQuickPhotoUpload([file])} onClose={()=>setQuickCamera(false)} onFallback={()=>{setQuickCamera(false);quickCamRef.current?.click();}}/>}
       {/* Top Wizard Header */}
       <header className="min-h-14 pt-safe bg-white dark:bg-[#131E2C] border-b border-slate-200 dark:border-slate-800 px-4 lg:px-8 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -620,21 +623,21 @@ export const PropertyWizard: React.FC = () => {
                   className="hidden"
                   onChange={(e) => {
                     const files=Array.from(e.target.files||[]);e.target.value='';
-                    if(files.length){setQuickPhotoBusy(true);void handleQuickPhotoUpload(files).catch(()=>showToast('Bazı fotoğraflar kaydedilemedi. Önceki çekimler korundu.','warning')).finally(()=>setQuickPhotoBusy(false));}
+                    if(files.length){setQuickPhotoBusy(true);void handleQuickPhotoUpload(files).catch(e=>showToast(e instanceof Error?e.message:'Bazı fotoğraflar kaydedilemedi. Önceki çekimler korundu.','warning')).finally(()=>setQuickPhotoBusy(false));}
                   }}
                 />
-                <input ref={quickGalleryRef} type="file" accept="image/*" multiple className="hidden" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(files.length){setQuickPhotoBusy(true);void handleQuickPhotoUpload(files).catch(()=>showToast('Bazı fotoğraflar kaydedilemedi. Önceki çekimler korundu.','warning')).finally(()=>setQuickPhotoBusy(false));}}}/>
-                <div className="grid grid-cols-2 gap-2"><button
+                <input ref={quickGalleryRef} type="file" accept="image/*,.heic,.heif,.avif,.jpg,.jpeg,.png,.webp" multiple className="hidden" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(files.length){setQuickPhotoBusy(true);void handleQuickPhotoUpload(files).catch(e=>showToast(e instanceof Error?e.message:'Bazı fotoğraflar kaydedilemedi. Önceki çekimler korundu.','warning')).finally(()=>setQuickPhotoBusy(false));}}}/>
+                <div className="grid grid-cols-2 gap-2"><button type="button" disabled={quickPhotoBusy||mediaBusy} onClick={()=>{setQuickCameraMode('single');setQuickCamera(true);}} className="min-h-[52px] px-2 rounded-2xl border border-teal-200 bg-teal-50 text-xs font-bold text-[#167D70]"><Camera className="w-4 h-4 mx-auto"/> Tek Fotoğraf Çek</button><button
                   type="button"
-                  disabled={quickPhotoBusy}
-                  onClick={() => setQuickCamera(true)}
+                  disabled={quickPhotoBusy||mediaBusy}
+                  onClick={() => {setQuickCameraMode('series');setQuickCamera(true);}}
                   className="min-h-[64px] px-4 rounded-2xl border-2 border-dashed border-[#167D70]/50 bg-white dark:bg-[#131E2C] flex items-center justify-center gap-2.5 text-sm font-semibold text-[#167D70] dark:text-teal-300"
                 >
                   <Camera className="w-5 h-5" />
                   <span>
                     {quickPhotoCount > 0 ? `${quickPhotoCount} Fotoğraf (+)` : 'Seri Çekim'}
                   </span>
-                </button><button type="button" disabled={quickPhotoBusy} onClick={()=>quickGalleryRef.current?.click()} className="min-h-[64px] px-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131E2C] text-xs font-semibold">Galeriden Seç</button></div>
+                </button><button type="button" disabled={quickPhotoBusy||mediaBusy} onClick={()=>quickGalleryRef.current?.click()} className="col-span-2 min-h-[44px] px-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131E2C] text-xs font-semibold">Galeriden Seç</button></div>
 
                 <button
                   type="button"
