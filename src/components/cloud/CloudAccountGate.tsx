@@ -182,7 +182,7 @@ export function CloudSyncBar(){
      await cloudRequest('logout','POST',{});localStorage.removeItem(CACHE);location.reload();
    }catch{setSync({state:'error',message:'Sunucuya ulaşılmadan güvenli çıkış yapılamadı.'});}
  }
- return <section className="relative bg-[#122B40] text-white text-xs px-3 pt-safe w-full max-w-full overflow-x-clip">
+ return <section className="relative bg-[#122B40] text-white text-xs px-3 pt-safe w-full lg:w-auto lg:ms-64 max-w-full overflow-x-clip">
    <div className="min-h-[36px] flex items-center gap-1 sm:gap-2 justify-between min-w-0">
       <button onClick={()=>setExpanded(v=>!v)} className="min-w-0 flex-1 flex items-center gap-1.5 text-left" title={sync.message}>{sync.state==='synced'?<Cloud size={15} className="text-teal-300"/>:<Unplug size={15} className="text-amber-300"/>}<span className="truncate">{busy?'Eşitleniyor...':sync.message}</span></button>
       <button type="button" disabled={crm.isLocked} onClick={()=>setExpanded(v=>!v)} className="rounded-lg bg-white/15 px-2 py-2 shrink-0">Ofis / Ekip</button>
