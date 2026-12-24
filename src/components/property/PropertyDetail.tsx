@@ -1,3 +1,4 @@
+import {creatorLabel} from '../../services/propertyAttribution';
 import {shareFile} from '../../services/nativePlatform';
 import {canSaveToGallery,savePropertyPhotosToGallery} from '../../services/galleryService';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -366,6 +367,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
               <h1 className="text-xl font-bold text-[#182230] dark:text-white mt-2">
                 {property.title}
               </h1>
+              <p className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 px-2.5 py-1.5 text-xs text-[#167D70] dark:text-teal-300"><Users size={14} className="shrink-0"/><span className="break-all">Ekleyen: {creatorLabel(property)}</span></p>
               <p className="text-sm text-[#718096] dark:text-slate-400 mt-1">
                 {[property.location.city, property.location.district, property.location.neighborhood]
                   .filter(Boolean)

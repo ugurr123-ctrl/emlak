@@ -122,3 +122,9 @@ Safari/WebKit fotoğraf kaydetmede Blob/File hazırlama hatasına karşı yeni m
 kayıtları IndexedDB'de ArrayBuffer olarak tutulur. Eski Blob kayıtları doğrudan
 okunur; ZIP, galeri, bulut eşitleme ve JSON yedeğinde orijinal MIME ve baytlar
 yeniden Blob'a dönüştürülür. Depo silinmez veya yeniden oluşturulmaz.
+
+### Team permissions and portfolio attribution (2026-12-24)
+- Owner-managed team panel: viewer/editor roles, active and pending invitations, search, display name and optional membership-scoped encrypted JPEG avatar. Existing members and pending invites retain their prior editor access. New invitations default to viewer; owner explicitly selects editor if needed.
+- All workspace and media writes check current server role; view-only clients have a separate local cache, a read-only browsing UI, and no upload capability. Role transitions are re-verified in connected sessions. Revocation removes server access but cannot erase previously exported data or screenshots.
+- New shared portfolios record the authenticated account that first inserts the record on the server, plus optional employee name at that time. Edits cannot transfer attribution; pre-existing records without authors remain labeled unknown. Cards/list/detail and creator filters display the record author, never public listing text. Profile photos are available only in the owner's team management view.
+- Verified with unit, migration and isolated API tests plus two-device mobile browser checks. Physical iPhone camera and native TestFlight build are separate device QA.

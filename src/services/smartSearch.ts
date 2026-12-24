@@ -1,3 +1,4 @@
+import {creatorKey} from './propertyAttribution';
 import { ALL_STANDARD_FEATURES, CATEGORY_LABELS } from '../constants/catalog';
 import { PropertyFilterState, PropertyRecord } from '../types/crm';
 
@@ -152,6 +153,7 @@ export function filterProperties(
   const items = properties.filter((p) => {
     if (p.deletedAt) return false;
 
+    if(filters.createdByAccountId && creatorKey(p)!==filters.createdByAccountId)return false;
     // Structured filters
     if (filters.transactionType !== 'all' && p.transactionType !== filters.transactionType) return false;
     if (filters.category !== 'all' && p.category !== filters.category) return false;

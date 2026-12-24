@@ -1,3 +1,6 @@
+import {useCloudSession} from './services/cloudSession';
+import {isOfficeViewer} from './services/cloudSync';
+import {OfficeReadOnlyWorkspace} from './components/cloud/OfficeReadOnlyWorkspace';
 import {isNativeIOS} from './services/nativePlatform';
 import {installNativeReminderListener} from './services/nativeReminders';
 import React, { useEffect, useState } from 'react';
@@ -18,6 +21,7 @@ import { LocationPermissionPrompt } from './components/map/LocationPermissionPro
 import { CloudAccountGate, CloudSyncBar } from './components/cloud/CloudAccountGate';
 
 function CRMWorkspaceRouter() {
+  const viewer=isOfficeViewer(useCloudSession().account);
   const { t } = useI18n();
   const {
     ready,
@@ -73,6 +77,8 @@ function CRMWorkspaceRouter() {
     );
   }
 
+  if(viewer)return <OfficeReadOnlyWorkspace/>;
+
   return (
     <>
       <AppShell>
@@ -105,6 +111,7 @@ function CRMWorkspaceRouter() {
 }
 
 function AppWithMaps() {
+  const viewer=isOfficeViewer(useCloudSession().account);
   const apiKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
   const { lang } = useI18n();
   const [mapsQuotaReached, setMapsQuotaReached] = useState(false);
@@ -122,7 +129,7 @@ function AppWithMaps() {
   const appTree = (
     <CRMProvider>
       <CloudSyncBar/>
-      <LocationPermissionPrompt/>
+      {!viewer&&<LocationPermissionPrompt/>}
       {mapsQuotaReached && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
           <span>

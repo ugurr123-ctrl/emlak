@@ -1,10 +1,15 @@
+import {applyPropertyAttribution,type PropertyAttribution} from './propertyAttribution';
 import {digestSHA256} from './secureDigest';
 import {crmFetch,shareFile,deadlineSignal} from './nativePlatform';
-import {captureCloudWorkspace,replaceCloudWorkspace,blobDigest,blobToDataUrl,type CloudWorkspace} from '../db/indexedDb';
-export type Office={id:string;email:string};
+import {captureCloudWorkspace,replaceCloudWorkspace,applyCloudPropertyAttribution,blobDigest,blobToDataUrl,type CloudWorkspace} from '../db/indexedDb';
+export type OfficeRole='viewer'|'editor';
+export type Office={id:string;email:string;role?:OfficeRole};
 export type CloudAccount={id:string;email:string;role:string;offices?:Office[];workspaceId?:string};
 export const isOfficeStaff=(account:CloudAccount|null|undefined)=>Boolean(account?.workspaceId&&account.workspaceId!==account.id);
-export const cloudScopeId=(account:CloudAccount)=>isOfficeStaff(account)?`${account.id}_office_${account.workspaceId}`:account.id;
+export const officeRole=(account:CloudAccount|null|undefined):OfficeRole|'owner'=>!isOfficeStaff(account)?'owner':account?.offices?.find(o=>o.id===account.workspaceId)?.role==='editor'?'editor':'viewer';
+export const isOfficeViewer=(account:CloudAccount|null|undefined)=>officeRole(account)==='viewer';
+// Isolate view-only cache so demotion never uploads or overwrites pending editor drafts.
+export const cloudScopeId=(account:CloudAccount)=>isOfficeStaff(account)?`${account.id}_office_${account.workspaceId}${isOfficeViewer(account)?'_viewer':''}`:account.id;
 let requestScope:CloudAccount|null=null;
 export function setCloudRequestScope(account:CloudAccount|null){requestScope=account;}
 export function cloudScopeHeaders():Record<string,string>{return requestScope?{'X-MulkPro-Account':requestScope.id,'X-MulkPro-Workspace':requestScope.workspaceId||requestScope.id}:{};}
@@ -12,6 +17,11 @@ export function cloudScopeHeaders():Record<string,string>{return requestScope?{'
 export type SyncResult={state:'synced'|'conflict'|'offline'|'error'|'session';message:string};
 type Meta={version:number;hash:string};
 const key=(id:string)=>'mulkpro_cloud_sync_v2:'+id;
+const roleReviewKey=(account:CloudAccount)=>'mulkpro_office_editor_review:'+account.id+':'+account.workspaceId;
+export function markOfficeRoleReview(account:CloudAccount){if(isOfficeStaff(account))localStorage.setItem(roleReviewKey(account),'1');}
+export function officeReviewPending(account:CloudAccount){return officeRole(account)==='editor'&&localStorage.getItem(roleReviewKey(account))==='1';}
+export function acceptOfficeRoleReview(account:CloudAccount){if(officeRole(account)==='editor')localStorage.removeItem(roleReviewKey(account));}
+
 export async function cloudRequest<T>(url:string,method='GET',data?:unknown):Promise<T>{
   const res=await crmFetch('/api/cloud/'+url,{method,credentials:'same-origin',cache:'no-store',signal:deadlineSignal(90000),headers:{...cloudScopeHeaders(),...(data===undefined?{}:{'Content-Type':'application/json'})},body:data===undefined?undefined:JSON.stringify(data)});
   const payload=await res.json();
@@ -60,7 +70,23 @@ export async function syncWorkspace(account:CloudAccount,allowPull=true,onPull?:
     if(!navigator.onLine)return {state:'offline',message:'İnternet yok, kayıtlar cihazda.'};
     try{
       const local=await captureCloudWorkspace(),localHash=await digest(local.workspace),meta=readMeta(cloudScopeId(account));
-      const remote=await cloudRequest<{version:number}>('workspace/version');
+      const remote=await cloudRequest<{version:number;officeRole?:OfficeRole|'owner'}>('workspace/version');
+      if(isOfficeStaff(account)&&remote.officeRole&&remote.officeRole!==officeRole(account)){if(remote.officeRole==='viewer')markOfficeRoleReview(account);return {state:'session',message:'Ofis yetkiniz değişti. Güncel yetki için yeniden bağlanın.'};}
+      if(isOfficeViewer(account)){
+        // Read-only cache can be refreshed from the authoritative server, but must never upload anything.
+        if(meta&&meta.version===remote.version&&meta.hash===localHash)return {state:'synced',message:'Salt okunur kayıtlar güncel.'};
+        const pulled=await cloudRequest<{version:number;workspace:CloudWorkspace|null}>('workspace');
+        if(!pulled.workspace&&pulled.version!==0)return {state:'error',message:'Ofis verisi doğrulanamadı.'};
+        const snapshot:CloudWorkspace=pulled.workspace||{schema:2,records:{agencies:[],properties:[],owners:[],customers:[],appointments:[],quickNotes:[],savedFilters:[],drafts:[],mediaBlobs:[]}};
+        const blobs=await fetchMedia(snapshot,local.blobs);
+        await replaceCloudWorkspace(snapshot,blobs);
+        writeMeta(cloudScopeId(account),{version:pulled.version,hash:await digest((await captureCloudWorkspace()).workspace)});
+        await onPull?.();return {state:'synced',message:'Salt okunur kayıtlar güncel.'};
+      }
+      if(officeReviewPending(account)){
+        if((meta&&meta.hash!==localHash)||(!meta&&hasData(local.workspace)))return {state:'conflict',message:'Önceki düzenleme döneminden yerel değişiklikler var. Siz onaylamadan sunucuya gönderilmeyecek.'};
+        acceptOfficeRoleReview(account);
+      }
       if(!meta){
         if(remote.version>0&&hasData(local.workspace))return {state:'conflict',message:'Bu cihazda ayrı kayıtlar var. Önce yedek alıp karşılaştırın.'};
         if(remote.version===0)writeMeta(cloudScopeId(account),{version:0,hash:localHash});
@@ -80,8 +106,16 @@ export async function syncWorkspace(account:CloudAccount,allowPull=true,onPull?:
       }
       if(base&&base.hash===localHash&&!(base.version===0&&hasData(local.workspace)))return {state:'synced',message:'Tüm kayıtlar güncel.'};
       await uploadMedia(local.blobs);
-      const result=await cloudRequest<{version:number}>('workspace','PUT',{baseVersion:base?.version??0,workspace:local.workspace});
-      writeMeta(cloudScopeId(account),{version:result.version,hash:localHash});
+      const result=await cloudRequest<{version:number;propertyAttribution?:PropertyAttribution[]}>('workspace','PUT',{baseVersion:base?.version??0,workspace:local.workspace});
+      const authors=result.propertyAttribution||[];
+      if(authors.length){
+        const byId=new Map(authors.map(a=>[a.id,a]));
+        local.workspace.records.properties=local.workspace.records.properties.map(p=>byId.has(p.id)?applyPropertyAttribution(p,byId.get(p.id)!):p);
+        await applyCloudPropertyAttribution(authors);
+      }
+      // Hash the sent snapshot with its canonical server authors, not a potentially newer local snapshot.
+      writeMeta(cloudScopeId(account),{version:result.version,hash:authors.length?await digest(local.workspace):localHash});
+      if(authors.length)await onPull?.();
       return {state:'synced',message:'Kayıtlar sunucuya yedeklendi.'};
     }catch(e:any){
       if(e?.status===409)return {state:'conflict',message:'Başka cihaz yeni kayıt ekledi; verileriniz korunuyor.'};
@@ -111,4 +145,5 @@ export async function adoptCloudVersion(account:CloudAccount){
   const local=await captureCloudWorkspace(),blobs=await fetchMedia(result.workspace,local.blobs);
   await replaceCloudWorkspace(result.workspace,blobs);
   writeMeta(cloudScopeId(account),{version:result.version,hash:await digest((await captureCloudWorkspace()).workspace)});
+  acceptOfficeRoleReview(account);
 }

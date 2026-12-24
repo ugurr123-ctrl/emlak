@@ -26,7 +26,7 @@ import { clearDemoData, seedOptInDemoData } from '../services/demoData';
 import { generateId } from '../constants/catalog';
 import { useI18n } from './I18nContext';
 import {useCloudSession} from '../services/cloudSession';
-import {isOfficeStaff} from '../services/cloudSync';
+import {isOfficeStaff,isOfficeViewer} from '../services/cloudSync';
 import {
   PushStatusInfo,
   disableBackgroundPush,
@@ -163,7 +163,7 @@ const ONBOARDING_DONE_KEY = 'mulkpro_onboarding_done';
 
 export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {account}=useCloudSession();
-  const staff=isOfficeStaff(account);
+  const staff=isOfficeStaff(account),viewer=isOfficeViewer(account);
   const [ready, setReady] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -245,8 +245,12 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshWorkspace = useCallback(
     async (targetId?: string) => {
-      const idToLoad = targetId || activeAgencyId;
-      const ws = await loadAgencyWorkspace(idToLoad);
+      let idToLoad = targetId || activeAgencyId;
+      if(staff){
+        const db=await getDb(),available=await db.getAll('agencies');
+        if(available.length&&!available.some(a=>a.id===idToLoad)){idToLoad=available[0].id;setActiveAgencyId(idToLoad);localStorage.setItem(scopedStorageKey(ACTIVE_AGENCY_KEY),idToLoad);}
+      }
+      const ws = await loadAgencyWorkspace(idToLoad,!viewer);
       setAgency(ws.agency);
       setAgencies(ws.agencies);
       setAllProperties(ws.properties);
@@ -259,7 +263,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncQueue(ws.syncQueue);
       return ws;
     },
-    [activeAgencyId]
+    [activeAgencyId,staff,viewer]
   );
 
   useEffect(() => {
@@ -457,6 +461,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveProperty = useCallback(
     async (prop: PropertyRecord) => {
+      if(viewer)return;
       const db = await getDb();
       const stamped: PropertyRecord = {
         ...prop,
@@ -472,6 +477,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const softDeleteProperty = useCallback(
     async (id: string) => {
+      if(viewer)return;
       const db = await getDb();
       const target = await db.get('properties', id);
       if (!target || target.agencyId !== activeAgencyId) return;
@@ -492,6 +498,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const restoreProperty = useCallback(
     async (id: string) => {
+      if(viewer)return;
       const db = await getDb();
       const target = await db.get('properties', id);
       if (!target || target.agencyId !== activeAgencyId) return;
@@ -519,6 +526,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleFavoriteProperty = useCallback(
     async (id: string) => {
+      if(viewer)return;
       const db = await getDb();
       const target = await db.get('properties', id);
       if (!target || target.agencyId !== activeAgencyId) return;
@@ -530,6 +538,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveOwner = useCallback(
     async (owner: OwnerRecord) => {
+      if(viewer)return;
       const db = await getDb();
       await db.put('owners', { ...owner, agencyId: activeAgencyId, updatedAt: new Date().toISOString() });
       await refreshWorkspace();
@@ -539,6 +548,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveCustomer = useCallback(
     async (cust: CustomerRecord) => {
+      if(viewer)return;
       const db = await getDb();
       const stamped: CustomerRecord = {
         ...cust,
@@ -554,6 +564,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const softDeleteCustomer = useCallback(
     async (id: string) => {
+      if(viewer)return;
       const db = await getDb();
       const target = await db.get('customers', id);
       if (!target || target.agencyId !== activeAgencyId) return;
@@ -573,6 +584,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const restoreCustomer = useCallback(
     async (id: string) => {
+      if(viewer)return;
       const db = await getDb();
       const target = await db.get('customers', id);
       if (!target || target.agencyId !== activeAgencyId) return;
@@ -598,6 +610,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveAppointment = useCallback(
     async (appt: AppointmentRecord) => {
+      if(viewer)return;
       const db = await getDb();
       await db.put('appointments', {
         ...appt,
@@ -612,6 +625,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteAppointment = useCallback(
     async (id: string) => {
+      if(viewer)return;
       const db = await getDb();
       const target = await db.get('appointments', id);
       if (!target || target.agencyId !== activeAgencyId) return;
@@ -630,6 +644,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addQuickNote = useCallback(
     async (content: string, propertyId?: string, customerId?: string) => {
+      if(viewer)return;
       const db = await getDb();
       const note: QuickNoteRecord = {
         id: generateId('note'),
@@ -648,6 +663,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteQuickNote = useCallback(
     async (id: string) => {
+      if(viewer)return;
       const db = await getDb();
       await db.delete('quickNotes', id);
       await refreshWorkspace();
@@ -657,6 +673,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveFilter = useCallback(
     async (filter: SavedFilterRecord) => {
+      if(viewer)return;
       const db = await getDb();
       await db.put('savedFilters', { ...filter, agencyId: activeAgencyId });
       await refreshWorkspace();
@@ -667,6 +684,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteSavedFilter = useCallback(
     async (id: string) => {
+      if(viewer)return;
       const db = await getDb();
       await db.delete('savedFilters', id);
       await refreshWorkspace();
@@ -676,6 +694,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveDraft = useCallback(
     async (draft: PropertyDraftRecord) => {
+      if(viewer)return;
       const db = await getDb();
       await db.put('drafts', {
         ...draft,
@@ -689,6 +708,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteDraft = useCallback(
     async (id: string) => {
+      if(viewer)return;
       const db = await getDb();
       await db.delete('drafts', id);
       await refreshWorkspace();

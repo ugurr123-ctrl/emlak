@@ -112,7 +112,7 @@ public final class MulkProCRMPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "request", returnType: CAPPluginReturnPromise)]
     private let origin = "https://mulkpro.keyubu.link"
     private let host = "mulkpro.keyubu.link"
-    private let route = #"^/api/cloud/(?:status|register|login|logout|invite|office/(?:members(?:/[a-f0-9-]{36})?|invites/[a-f0-9-]{36}|invite|join)|media/(?:missing|[a-f0-9]{64})|workspace(?:/version)?)$"#
+    private let route = #"^/api/cloud/(?:status|register|login|logout|invite|office/(?:members(?:/[a-f0-9-]{36}(?:/(?:role|profile))?)?|invites/[a-f0-9-]{36}(?:/role)?|invite|join)|media/(?:missing|[a-f0-9]{64})|workspace(?:/version)?)$"#
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false

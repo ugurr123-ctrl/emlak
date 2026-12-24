@@ -5,7 +5,7 @@ import {allowedCRMPath,nativeCRMRequest,blobBase64} from '../src/services/native
 import {digestSHA256,secureUUID} from '../src/services/secureDigest';
 import {reminderSchedule} from '../src/services/nativeReminders';
 test('native CRM bridge confines requests to exact first-party paths',async()=>{
- for(const valid of ['/api/cloud/status','/api/cloud/login','/api/cloud/workspace/version','/api/cloud/media/'+'a'.repeat(64),'/api/cloud/office/members/11111111-1111-1111-1111-111111111111','/api/cloud/office/join'])assert(allowedCRMPath(valid),valid);
+ for(const valid of ['/api/cloud/status','/api/cloud/login','/api/cloud/workspace/version','/api/cloud/media/'+'a'.repeat(64),'/api/cloud/office/members/11111111-1111-1111-1111-111111111111','/api/cloud/office/join','/api/cloud/office/members/11111111-1111-1111-1111-111111111111/role','/api/cloud/office/invites/11111111-1111-1111-1111-111111111111/role','/api/cloud/office/members/11111111-1111-1111-1111-111111111111/profile'])assert(allowedCRMPath(valid),valid);
  for(const bad of ['https://evil.invalid/api/cloud/status','//evil.invalid/api/cloud/status','/api/cloud/status?https://evil.invalid','/api/cloud/../status','/api/cloud/status#foo','/api/cloud/media/missing/../../x','/api/push/reminders','/api/cloud/status\n'])assert(!allowedCRMPath(bad),bad);
  let called=false;
  await assert.rejects(nativeCRMRequest('https://evil.invalid/',{}, {request:async()=>{called=true;return {status:200,contentType:'text/plain'};}}));

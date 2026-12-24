@@ -9,6 +9,7 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  UserRound,
   X,
 } from 'lucide-react';
 import { useCRM } from '../../context/CRMContext';
@@ -25,6 +26,7 @@ import {
   parseNumericInput,
 } from '../../constants/catalog';
 import { filterProperties } from '../../services/smartSearch';
+import {creatorLabel,creatorOptions} from '../../services/propertyAttribution';
 import {
   PropertyCategory,
   PropertyFilterState,
@@ -68,8 +70,10 @@ export const PortfolioView: React.FC = () => {
     [properties, query, filters]
   );
 
+  const creators=useMemo(()=>creatorOptions(properties),[properties]);
   const activeFilterCount = useMemo(() => {
     let count = 0;
+    if(filters.createdByAccountId)count++;
     if (filters.transactionType !== 'all') count++;
     if (filters.category !== 'all') count++;
     if (filters.status !== 'all') count++;
@@ -198,6 +202,14 @@ export const PortfolioView: React.FC = () => {
         </button>
       </div>
 
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131E2C] px-3 py-2.5 flex flex-wrap items-center gap-2">
+        <span className="flex items-center gap-2 text-xs font-semibold text-[#122B40] dark:text-slate-100"><UserRound size={17} className="text-[#167D70]"/> Portföyü ekleyen</span>
+        <select aria-label="Portföyü ekleyen çalışan" value={filters.createdByAccountId||''} onChange={e=>setFilters(f=>({...f,createdByAccountId:e.target.value||undefined}))} className="flex-1 min-w-0 w-full sm:w-auto min-h-10 rounded-lg border border-slate-200 dark:border-slate-700 px-2 bg-slate-50 dark:bg-slate-900 text-sm font-medium">
+          <option value="">Tüm çalışanlar ({properties.length})</option>
+          {creators.map(c=><option key={c.id} value={c.id}>{c.label} ({c.count})</option>)}
+        </select>
+        {filters.createdByAccountId&&<button type="button" aria-label="Çalışan filtresini temizle" onClick={()=>setFilters(f=>({...f,createdByAccountId:undefined}))} className="rounded-lg p-2 text-slate-400"><X size={16}/></button>}
+      </div>
       {/* Parsed Smart Search Interpretation Line */}
       {query.trim() &&
         (parsed.roomCount ||
@@ -361,6 +373,7 @@ export const PortfolioView: React.FC = () => {
                   <h3 className="text-sm font-bold text-[#182230] dark:text-white mt-1 line-clamp-1">
                     {p.title}
                   </h3>
+                  <p title={creatorLabel(p)} className="mt-2 flex items-center gap-1.5 text-xs text-[#167D70] dark:text-teal-300 min-w-0"><UserRound size={13} className="shrink-0"/><span className="truncate">Ekleyen: {creatorLabel(p)}</span></p>
                   <p className="text-xs text-[#718096] dark:text-slate-400 mt-1.5 truncate">
                     {[
                       p.location.neighborhood || p.location.district,
@@ -400,6 +413,7 @@ export const PortfolioView: React.FC = () => {
                 <p className="text-sm font-bold text-[#182230] dark:text-white truncate">
                   {p.title}
                 </p>
+                <p title={creatorLabel(p)} className="mt-1 flex items-center gap-1 text-xs text-[#167D70] dark:text-teal-300"><UserRound size={12} className="shrink-0"/><span className="truncate">Ekleyen: {creatorLabel(p)}</span></p>
                 <p className="text-xs text-[#718096] dark:text-slate-400 truncate">
                   {[
                     p.location.district,

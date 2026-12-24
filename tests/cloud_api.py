@@ -34,7 +34,9 @@ records['agencies']=[{'id':'agency_primary','agencyName':'QA agency'}]
 records['properties']=[{'id':'qa-property','agencyId':'agency_primary','title':'PRIVATE-QA-TITLE'}]
 records['mediaBlobs']=[{'id':'qa-media','agencyId':'agency_primary','propertyId':'qa-property','size':len(data),'originalRef':ref}]
 workspace={'schema':2,'records':records}
-assert call(A,'workspace','PUT',{'baseVersion':0,'workspace':workspace})['version']==1
+first=call(A,'workspace','PUT',{'baseVersion':0,'workspace':workspace});assert first['version']==1
+assert first['propertyAttribution']==[{'id':'qa-property','createdByAccountId':owner['id'],'createdByEmail':'qa@example.invalid'}]
+records['properties'][0].update(first['propertyAttribution'][0])
 assert call(B,'workspace')['workspace']==workspace
 assert call(B,'workspace','PUT',{'baseVersion':0,'workspace':workspace},expected=409)['version']==1
 records['properties'][0]['title']='PRIVATE-QA-TITLE-2'

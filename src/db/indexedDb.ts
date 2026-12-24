@@ -1,3 +1,4 @@
+import {applyPropertyAttribution,type PropertyAttribution} from '../services/propertyAttribution';
 import {digestSHA256} from '../services/secureDigest';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import {
@@ -388,12 +389,12 @@ export async function enqueueSync(
   await db.put('syncQueue', item);
 }
 
-export async function loadAgencyWorkspace(agencyId: string) {
+export async function loadAgencyWorkspace(agencyId: string, createIfMissing=true) {
   const db = await getDb();
   let agency = await db.get('agencies', agencyId);
   if (!agency) {
     agency = createDefaultAgency(agencyId);
-    await db.put('agencies', agency);
+    if(createIfMissing)await db.put('agencies', agency);
   }
   const [
     agencies,
@@ -502,4 +503,12 @@ export async function replaceCloudWorkspace(snapshot:CloudWorkspace,blobs:Map<st
     await tx.objectStore('syncQueue').clear();await tx.done;
   }catch(err){try{tx.abort();}catch{}await tx.done.catch(()=>{});throw err;}
   for(const cache of [thumbUrlCache,fullUrlCache])for(const id of Object.keys(cache)){URL.revokeObjectURL(cache[id]);delete cache[id];}
+}
+
+/** Apply only server-verified author metadata without replacing concurrent property edits. */
+export async function applyCloudPropertyAttribution(changes:PropertyAttribution[]):Promise<void>{
+  if(!changes.length)return;
+  const db=await getDb();const tx=db.transaction('properties','readwrite');
+  for(const change of changes){const row=await tx.store.get(change.id);if(row)await tx.store.put(applyPropertyAttribution(row as unknown as Record<string,unknown>,change) as unknown as PropertyRecord);}
+  await tx.done;
 }

@@ -127,6 +127,10 @@ export interface PropertyRecord {
   id: string;
   agencyId: string;
   advisorId: string;
+  /** Server-verified account that first added this shared portfolio. */
+  createdByAccountId?: string;
+  createdByEmail?: string;
+  createdByName?: string;
   portfolioNo: string; // e.g., MP-2026-1001
   title: string;
   category: PropertyCategory;
@@ -344,6 +348,8 @@ export interface SavedFilterRecord {
 }
 
 export interface PropertyFilterState {
+  createdByAccountId?: string; // empty/all or specific account, unknown sentinel for legacy
+
   transactionType: TransactionType | 'all';
   category: PropertyCategory | 'all';
   status: PropertyStatus | 'all';
