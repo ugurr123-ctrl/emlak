@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {getDb,createDefaultAgency,loadAgencyWorkspace} from '../src/db/indexedDb';
+import {getMediaAsset,getDb,createDefaultAgency,loadAgencyWorkspace} from '../src/db/indexedDb';
 import {evaluateMatch} from '../src/services/matchingEngine';
 import {generateOfflineListing} from '../src/services/listingGenerator';
 import {parseSmartQuery} from '../src/services/smartSearch';
@@ -63,12 +63,12 @@ test('complete backup restores original media, rejects invalid input and cross-o
  const count=await restoreFromBackupJson(file(payload),target);
  assert.equal(count.properties,1);assert.equal(count.media,1);
  assert.equal((await db.get('properties',property.id))?.agencyId,target);
- assert.equal(await (await db.get('mediaBlobs','m-qa1'))?.originalBlob.text(),'abc');
+ assert.equal(await (await getMediaAsset('m-qa1'))?.originalBlob.text(),'abc');
  const other='agency-other';
  await assert.rejects(()=>restoreFromBackupJson(file(payload),other));
  assert.equal(await db.get('agencies',other),undefined);
  assert.equal((await db.get('properties',property.id))?.agencyId,target);
  await assert.rejects(()=>restoreFromBackupJson(file({...payload,media:[{...payload.media[0],originalData:'https://example.invalid/private'}]}),target));
- assert.equal(await (await db.get('mediaBlobs','m-qa1'))?.originalBlob.text(),'abc');
+ assert.equal(await (await getMediaAsset('m-qa1'))?.originalBlob.text(),'abc');
  assert.equal((await loadAgencyWorkspace(target)).properties.length,1);
 });

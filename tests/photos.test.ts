@@ -8,7 +8,7 @@ import type {PropertyRecord,MediaAssetRecord} from '../src/types/crm';
 
 const now=new Date().toISOString(),agency='photo-qa-agency',pid='photo-qa-port';
 const property={id:pid,agencyId:agency,portfolioNo:'PHOTO-QA',photoRooms:[{id:'a',name:'Salon',mediaIds:['photo-a','photo-b','foreign','doc']},{id:'b',name:'Mutfak',mediaIds:['photo-c','photo-a']}],coverMediaId:'photo-a',videoMediaIds:['video'],deed:{documents:[{mediaId:'doc'}]},updatedAt:now} as unknown as PropertyRecord;
-const asset=(id:string,type:string,propertyId=pid,kind:MediaAssetRecord['kind']='photo'):MediaAssetRecord=>({id,agencyId:agency,propertyId,kind,fileName:id+'.raw',mimeType:type,size:3,originalBlob:new Blob([id],{type}),createdAt:now});
+const asset=(id:string,type:string,propertyId=pid,kind:MediaAssetRecord['kind']='photo'):MediaAssetRecord=>({id,agencyId:agency,propertyId,kind,fileName:id+'.raw',mimeType:type,size:new Blob([id]).size,originalBlob:new Blob([id],{type}),createdAt:now});
 test('ZIP selects only requested photos, preserves extensions and excludes foreign media',async()=>{
  const db=await getDb();await db.put('properties',property);
  for(const a of [asset('photo-a','image/heic'),asset('photo-b','image/png'),asset('photo-c','image/webp'),asset('foreign','image/jpeg','other'),asset('doc','application/pdf',pid,'document'),asset('video','video/mp4',pid,'video')])await db.put('mediaBlobs',a);

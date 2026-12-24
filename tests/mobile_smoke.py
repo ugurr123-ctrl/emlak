@@ -3,10 +3,11 @@ from playwright.sync_api import sync_playwright
 URL=os.environ.get('MULKPRO_TEST_URL','http://127.0.0.1:3190/')
 PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=')
 def db_rows(page,store):
-    return page.evaluate("""async name=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('mulkpro_offline_crm_v1');q.onsuccess=()=>r(q.result);q.onerror=j});return await new Promise((r,j)=>{const q=db.transaction(name).objectStore(name).getAll();q.onsuccess=()=>r(q.result.map(x=>({...x,originalBlob:x.originalBlob?{size:x.originalBlob.size}:undefined})));q.onerror=j})}""",store)
+    return page.evaluate("""async name=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('mulkpro_offline_crm_v1');q.onsuccess=()=>r(q.result);q.onerror=j});return await new Promise((r,j)=>{const q=db.transaction(name).objectStore(name).getAll();q.onsuccess=()=>r(q.result.map(x=>({...x,originalBlob:x.originalBlob?{size:x.originalBlob instanceof Blob?x.originalBlob.size:x.originalBlob.byteLength}:undefined})));q.onerror=j})}""",store)
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/tmp/chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process'])
     context=browser.new_context(viewport={'width':390,'height':844},accept_downloads=True, geolocation={'latitude':40.77,'longitude':29.38},permissions=['geolocation'])
+    context.add_init_script("window.__blobWrites=0;const oldPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value,...rest){if(this.name==='mediaBlobs'&&(value.originalBlob instanceof Blob||value.thumbnailBlob instanceof Blob)){window.__blobWrites++;throw new DOMException('Error preparing Blob/File data to be stored in object store','UnknownError');}return oldPut.call(this,value,...rest);};")
     page=context.new_page()
     errors=[];page.on('pageerror',lambda x: errors.append(str(x)))
     page.route('https://**/*',lambda route: route.abort())

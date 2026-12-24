@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright
 URL=os.environ.get('MULKPRO_TEST_URL','http://127.0.0.1:3195/')
 assert URL.startswith('http://127.0.0.1:')
 def db_rows(page,store):
-    return page.evaluate("""async name=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('mulkpro_offline_crm_v1');q.onsuccess=()=>r(q.result);q.onerror=j});return await new Promise((r,j)=>{const q=db.transaction(name).objectStore(name).getAll();q.onsuccess=()=>r(q.result.map(x=>({...x,originalBlob:x.originalBlob?{size:x.originalBlob.size}:undefined})));q.onerror=j})}""",store)
+    return page.evaluate("""async name=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('mulkpro_offline_crm_v1');q.onsuccess=()=>r(q.result);q.onerror=j});return await new Promise((r,j)=>{const q=db.transaction(name).objectStore(name).getAll();q.onsuccess=()=>r(q.result.map(x=>({...x,originalBlob:x.originalBlob?{size:x.originalBlob instanceof Blob?x.originalBlob.size:x.originalBlob.byteLength}:undefined})));q.onerror=j})}""",store)
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/tmp/chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'])
     context=browser.new_context(viewport={'width':int(os.environ.get('MULKPRO_TEST_WIDTH','390')),'height':844},accept_downloads=True,permissions=['camera'])

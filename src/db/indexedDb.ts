@@ -14,6 +14,42 @@ import {
 } from '../types/crm';
 import { DEFAULT_DASHBOARD_SECTIONS, generateId } from '../constants/catalog';
 
+// Safari/WebKit can reject Blob/File structured cloning into IndexedDB with an
+// UnknownError. New writes use immutable bytes; old Blob rows remain readable.
+// This internal representation is never exported or sent to the cloud.
+export type StoredMediaAsset = Omit<MediaAssetRecord,'originalBlob'|'thumbnailBlob'> & {
+  originalBlob: Blob|ArrayBuffer;
+  thumbnailBlob?: Blob|ArrayBuffer;
+  thumbnailMimeType?: string;
+};
+async function readMediaBytes(blob:Blob):Promise<ArrayBuffer>{
+  try{return await blob.arrayBuffer();}
+  catch{
+    if(typeof FileReader==='undefined')throw Error('Dosya okunamadı.');
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>reader.result instanceof ArrayBuffer?resolve(reader.result):reject(Error('Dosya okunamadı.'));
+      reader.onerror=()=>reject(Error('Dosya okunamadı.'));
+      reader.onabort=()=>reject(Error('Dosya okuma iptal edildi.'));
+      reader.readAsArrayBuffer(blob);
+    });
+  }
+}
+export async function encodeMediaForStorage(asset:MediaAssetRecord):Promise<StoredMediaAsset>{
+  const {originalBlob,thumbnailBlob,...meta}=asset;
+  const original=await readMediaBytes(originalBlob);
+  if(original.byteLength!==asset.size)throw Error('Fotoğraf veya dosya boyutu doğrulanamadı.');
+  const thumbnail=thumbnailBlob?await readMediaBytes(thumbnailBlob):undefined;
+  return {...meta,originalBlob:original,thumbnailBlob:thumbnail,thumbnailMimeType:thumbnailBlob?.type};
+}
+export function decodeStoredMedia(asset:StoredMediaAsset):MediaAssetRecord{
+  const {originalBlob,thumbnailBlob,thumbnailMimeType,...meta}=asset;
+  const original=originalBlob instanceof Blob?originalBlob:new Blob([originalBlob],{type:meta.mimeType||'application/octet-stream'});
+  const thumbnail=thumbnailBlob instanceof Blob?thumbnailBlob:thumbnailBlob?new Blob([thumbnailBlob],{type:thumbnailMimeType||'image/jpeg'}):undefined;
+  if(original.size!==meta.size)throw Error('Medya verisi eksik veya bozuk.');
+  return {...meta,originalBlob:original,thumbnailBlob:thumbnail};
+}
+
 interface MulkProSchema extends DBSchema {
   agencies: {
     key: string;
@@ -46,7 +82,7 @@ interface MulkProSchema extends DBSchema {
   };
   mediaBlobs: {
     key: string;
-    value: MediaAssetRecord;
+    value: StoredMediaAsset;
     indexes: { 'by-agency': string; 'by-property': string };
   };
   savedFilters: {
@@ -216,13 +252,14 @@ export async function saveMediaAsset(params: {
     thumbnailBlob,
     createdAt: new Date().toISOString(),
   };
-  await db.put('mediaBlobs', record);
+  const stored=await encodeMediaForStorage(record);
+  try{await db.put('mediaBlobs',stored);}catch(e){if((e as Error)?.name==='QuotaExceededError')throw Error('Cihazda yeterli depolama alanı yok. Önceki fotoğraflar korunuyor.');throw Error('Fotoğraf yerel depoya kaydedilemedi. Lütfen tekrar deneyin.');}
   return record;
 }
 
 export async function getMediaAsset(id: string): Promise<MediaAssetRecord | undefined> {
   const db = await getDb();
-  return db.get('mediaBlobs', id);
+  const stored=await db.get('mediaBlobs',id);return stored?decodeStoredMedia(stored):undefined;
 }
 
 // In-memory ObjectURL cache for smooth scrolling in large photo archives
@@ -434,7 +471,8 @@ export async function captureCloudWorkspace(): Promise<{workspace:CloudWorkspace
     const k=CLOUD_STORES[i], rows=result[i].sort((a,b)=>a.id.localeCompare(b.id));
     if(k==='mediaBlobs'){
       records[k]=[];
-      for(const {originalBlob,thumbnailBlob,...meta} of rows as MediaAssetRecord[]){
+      for(const stored of rows as StoredMediaAsset[]){
+        const {originalBlob,thumbnailBlob,...meta}=decodeStoredMedia(stored);
         const originalRef=await blobDigest(originalBlob);blobs.set(originalRef,originalBlob);
         const thumbnailRef=thumbnailBlob?await blobDigest(thumbnailBlob):undefined;
         if(thumbnailRef&&thumbnailBlob)blobs.set(thumbnailRef,thumbnailBlob);
@@ -447,12 +485,13 @@ export async function captureCloudWorkspace(): Promise<{workspace:CloudWorkspace
 
 export async function replaceCloudWorkspace(snapshot:CloudWorkspace,blobs:Map<string,Blob>):Promise<void>{
   if(!snapshot||snapshot.schema!==2||CLOUD_STORES.some(k=>!Array.isArray(snapshot.records?.[k])))throw Error('Invalid workspace');
-  const rawMedia=snapshot.records.mediaBlobs.map(({originalRef,thumbnailRef,thumbnailMime,...meta})=>{
+  const rawMedia:StoredMediaAsset[]=[];
+  for(const {originalRef,thumbnailRef,thumbnailMime,...meta} of snapshot.records.mediaBlobs){
     const original=blobs.get(originalRef);
     const thumb=thumbnailRef?blobs.get(thumbnailRef):undefined;
     if(!original || original.size!==meta.size || (thumbnailRef&&!thumb))throw Error('Eksik veya geçersiz medya');
-    return {...meta,originalBlob:original.slice(0,original.size,meta.mimeType),thumbnailBlob:thumb?.slice(0,thumb.size,thumbnailMime||'image/jpeg')};
-  });
+    rawMedia.push(await encodeMediaForStorage({...meta,originalBlob:original.slice(0,original.size,meta.mimeType),thumbnailBlob:thumb?.slice(0,thumb.size,thumbnailMime||'image/jpeg')}));
+  }
   const db=await getDb(); const tx=db.transaction([...CLOUD_STORES,'syncQueue'] as const,'readwrite');
   try{
     for(const k of CLOUD_STORES){

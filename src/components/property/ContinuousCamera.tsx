@@ -1,11 +1,13 @@
 import React, {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Camera,Check,X,RotateCcw,ImagePlus,SwitchCamera,RotateCw,Grid3X3,Flashlight,Minus,Plus} from 'lucide-react';
+import {Camera,Check,X,RotateCcw,ImagePlus,SwitchCamera,RotateCw,Grid3X3,Flashlight} from 'lucide-react';
 import {cameraCrop,captureFrame,cameraError,FRAMINGS,type Framing,type Rotation} from '../../services/photoCapture';
+import {isUltraWideLabel,findUltraWide,findStandardRear,acceptsHalfZoom,effectiveCameraZoom,type LensRange} from '../../services/cameraLens';
 
 type Props={title:string;mode?:'single'|'series';onShot:(file:File)=>Promise<void>;onClose:()=>void;onFallback?:()=>void};
-type CameraCapabilities=MediaTrackCapabilities&{torch?:boolean;focusMode?:string[]};
-type CameraConstraints=MediaTrackConstraintSet&{torch?:boolean;focusMode?:string};
+type CameraCapabilities=MediaTrackCapabilities&{torch?:boolean;focusMode?:string[];zoom?:LensRange};
+type CameraConstraints=MediaTrackConstraintSet&{torch?:boolean;focusMode?:string;zoom?:number};
+type CameraSettings=MediaTrackSettings&{zoom?:number};
 
 export function ContinuousCamera({title,mode='series',onShot,onClose,onFallback}:Props){
   const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),preview=useRef<HTMLDivElement>(null);
@@ -14,6 +16,8 @@ export function ContinuousCamera({title,mode='series',onShot,onClose,onFallback}
   const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[count,setCount]=useState(0),[attempt,setAttempt]=useState(0);
   const [facing,setFacing]=useState<'environment'|'user'>('environment'),[deviceId,setDeviceId]=useState('');
   const [devices,setDevices]=useState<MediaDeviceInfo[]>([]);
+  const [lensBase,setLensBase]=useState(1),[physicalUltra,setPhysicalUltra]=useState(false),[hardwareRange,setHardwareRange]=useState<LensRange|undefined>(),[lensChanging,setLensChanging]=useState(false);
+  const [activeDevice,setActiveDevice]=useState('');const rearMainRef=useRef('');
   const [dimensions,setDimensions]=useState({width:640,height:480});
   const [available,setAvailable]=useState({width:0,height:0});
   const [zoom,setZoom]=useState(1),[rotation,setRotation]=useState<Rotation>(0),[framing,setFraming]=useState<Framing>('full');
@@ -40,7 +44,7 @@ export function ContinuousCamera({title,mode='series',onShot,onClose,onFallback}
     const updateSize=()=>{if(v&&active()&&v.videoWidth>0&&v.videoHeight>0)setDimensions({width:v.videoWidth,height:v.videoHeight});};
     const ready=()=>{if(v&&active()&&v.videoWidth>0&&v.videoHeight>0&&v.readyState>=2&&!v.paused){updateSize();if(timeout!==undefined)window.clearTimeout(timeout);setState('ready');setMessage('');}};
     async function start(){
-      setMessage('');setState('loading');setTorch(false);setTorchAvailable(false);stopStream();
+      setMessage('');setState('loading');setTorch(false);setTorchAvailable(false);setHardwareRange(undefined);setLensChanging(false);setPhysicalUltra(false);setLensBase(1);setActiveDevice('');stopStream();
       if(!navigator.mediaDevices?.getUserMedia){fail(Error('Kamera desteği yok'));return;}
       const timeError=new Error('Kamera zaman aşımı');timeError.name='CameraTimeout';
       timeout=window.setTimeout(()=>fail(timeError),25000);
@@ -53,7 +57,14 @@ export function ContinuousCamera({title,mode='series',onShot,onClose,onFallback}
         stream.current=acquired;const track=acquired.getVideoTracks()[0];
         if(!track||!v)throw Error('Kamera görüntüsü açılamadı.');
         track.addEventListener('ended',onEnded,{once:true});
-        try{const caps=track.getCapabilities?.() as CameraCapabilities|undefined;setTorchAvailable(caps?.torch===true);if(caps?.focusMode?.includes('continuous'))void track.applyConstraints({advanced:[{focusMode:'continuous'} as CameraConstraints]}).catch(()=>{});}catch{/* optional hardware controls must never prevent camera use */}
+        const settings=track.getSettings?.() as CameraSettings|undefined;
+        const actualId=settings?.deviceId||deviceId;
+        const actualLabel=track.label||devices.find(d=>d.deviceId===actualId)?.label||'';
+        const actualUltra=isUltraWideLabel(actualLabel)||Boolean(actualId&&devices.some(d=>d.deviceId===actualId&&isUltraWideLabel(d.label)));
+        setActiveDevice(actualId||'');setPhysicalUltra(actualUltra);
+        setLensBase(actualUltra?0.5:typeof settings?.zoom==='number'&&settings.zoom>=0.5&&settings.zoom<=4?settings.zoom:1);
+        if(facing==='environment'&&!actualUltra&&actualId&&settings?.facingMode!=='user')rearMainRef.current=actualId;
+        try{const caps=track.getCapabilities?.() as CameraCapabilities|undefined;setHardwareRange(caps?.zoom);setTorchAvailable(caps?.torch===true);if(caps?.focusMode?.includes('continuous'))void track.applyConstraints({advanced:[{focusMode:'continuous'} as CameraConstraints]}).catch(()=>{});}catch{/* optional hardware controls must never prevent camera use */}
         v.muted=true;v.defaultMuted=true;v.playsInline=true;v.srcObject=acquired;
         try{await v.play();if(active())ready();}catch(e){if(!active())return;if((e as Error).name==='NotAllowedError'){if(timeout!==undefined)window.clearTimeout(timeout);setState('waiting');setMessage('Canlı görüntüyü başlatmak için dokunun.');}else throw e;}
         if(navigator.mediaDevices.enumerateDevices)void navigator.mediaDevices.enumerateDevices().then(items=>{if(active())setDevices(items.filter(d=>d.kind==='videoinput'&&d.deviceId));}).catch(()=>{});
@@ -65,14 +76,58 @@ export function ContinuousCamera({title,mode='series',onShot,onClose,onFallback}
   },[attempt,facing,deviceId]);
   const restart=()=>{if(busy)return;setAttempt(a=>a+1);};
   const resumePreview=()=>{const v=video.current;if(!v)return;void v.play().then(()=>{if(v.videoWidth&&v.videoHeight&&v.readyState>=2){setDimensions({width:v.videoWidth,height:v.videoHeight});setState('ready');setMessage('');}}).catch(()=>{setState('error');setMessage('Kamera önizlemesi açılamadı. Yeniden açın veya cihaz kamerasından seçin.');});};
-  const switchCamera=()=>{if(busy)return;const next=facing==='environment'?'user':'environment';setZoom(1);setDeviceId('');setFacing(next);};
+  const switchCamera=()=>{if(busy||lensChanging)return;const next=facing==='environment'?'user':'environment';setZoom(1);setDeviceId('');setFacing(next);};
+  const ultraDevice=findUltraWide(devices);
+  const halfAvailable=facing==='environment'&&(physicalUltra||Boolean(ultraDevice)||acceptsHalfZoom(hardwareRange));
+  async function selectLens(preset:0.5|1|2|3|4){
+    if(busy||lensChanging||state!=='ready')return;
+    setMessage('');
+    if(preset===0.5){
+      if(!halfAvailable)return;
+      setZoom(1);
+      if(physicalUltra||lensBase===0.5)return;
+      if(ultraDevice&&ultraDevice.deviceId!==activeDevice){setState('loading');setDeviceId(ultraDevice.deviceId);return;}
+      const track=stream.current?.getVideoTracks()[0];
+      if(!track||!acceptsHalfZoom(hardwareRange))return;
+      setLensChanging(true);
+      try{
+        await track.applyConstraints({advanced:[{zoom:0.5} as CameraConstraints]});
+        if(stream.current?.getVideoTracks()[0]!==track)return;
+        const actual=(track.getSettings() as CameraSettings).zoom;
+        if(typeof actual!=='number'||Math.abs(actual-0.5)>0.05)throw Error('not confirmed');
+        setLensBase(actual);
+      }catch{setMessage('Tarayıcı 0.5× kamera geçişini doğrulamadı. Cihaz kamerasını kullanabilirsiniz.');}
+      finally{setLensChanging(false);}
+      return;
+    }
+    if(physicalUltra){
+      const standard=rearMainRef.current||findStandardRear(devices)?.deviceId||'';
+      if(standard&&standard!==activeDevice){setZoom(preset);setState('loading');setDeviceId(standard);return;}
+      if(deviceId){setZoom(preset);setState('loading');setDeviceId('');return;}
+      setZoom(Math.min(4,preset/0.5));return;
+    }
+    if(Math.abs(lensBase-1)>0.05&&hardwareRange){
+      const track=stream.current?.getVideoTracks()[0];if(!track)return;
+      setLensChanging(true);
+      try{
+        await track.applyConstraints({advanced:[{zoom:1} as CameraConstraints]});
+        if(stream.current?.getVideoTracks()[0]!==track)return;
+        const actual=(track.getSettings() as CameraSettings).zoom;
+        if(typeof actual!=='number'||Math.abs(actual-1)>0.05)throw Error('not confirmed');
+        setLensBase(actual);setZoom(preset);
+      }catch{setMessage('Kamera zoomu sıfırlanamadı; yeniden açılıyor.');setZoom(preset);setAttempt(x=>x+1);}
+      finally{setLensChanging(false);}
+      return;
+    }
+    setZoom(preset);
+  }
   async function toggleTorch(){
     const track=stream.current?.getVideoTracks()[0];if(!track||!torchAvailable)return;
     try{await track.applyConstraints({advanced:[{torch:!torch} as CameraConstraints]});if(mounted.current)setTorch(v=>!v);}
     catch{setMessage('Bu kamera ışığı kontrol edilemiyor.');setTorchAvailable(false);}
   }
   async function capture(){
-    if(inFlight.current)return;
+    if(inFlight.current||lensChanging)return;
     if(state!=='ready'||!video.current||video.current.readyState<2){setMessage('Kamera görüntüsü hazır değil. Yeniden açmayı deneyin.');return;}
     inFlight.current=true;setBusy(true);setMessage('');
     try{
@@ -90,7 +145,8 @@ export function ContinuousCamera({title,mode='series',onShot,onClose,onFallback}
   const stageW=Math.max(1,Math.min(available.width||1,(available.height||1)*crop.aspect));
   const stageH=stageW/crop.aspect;
   const scale=stageW/(rotation===90||rotation===270?crop.h:crop.w);
-  const changeZoom=(n:number)=>setZoom(Math.max(1,Math.min(4,Math.round(n*10)/10)));
+  const displayZoom=effectiveCameraZoom(lensBase,zoom);
+  const changeZoom=(n:number)=>{if(busy||lensChanging)return;setZoom(Math.max(1,Math.min(4,Math.round(n*10)/10)));};
   const label=mode==='series'?'Seri fotoğraf çekimi':'Tekli fotoğraf çekimi';
   return createPortal(<div role="dialog" aria-modal="true" aria-label={label} className="mulk-camera-shell fixed inset-0 z-[100] bg-[#080F19] text-white overflow-hidden"
     style={{height:'100dvh',paddingTop:'env(safe-area-inset-top)',paddingBottom:'env(safe-area-inset-bottom)',paddingLeft:'env(safe-area-inset-left)',paddingRight:'env(safe-area-inset-right)'}}>
@@ -98,7 +154,7 @@ export function ContinuousCamera({title,mode='series',onShot,onClose,onFallback}
       .mulk-camera-shell{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
       .mulk-camera-head{grid-column:1/-1}
       .mulk-camera-controls{min-height:0;max-height:45dvh;overflow-y:auto}
-      @media(orientation:landscape) and (max-height:600px){.mulk-camera-shell{grid-template-columns:minmax(0,1fr) minmax(164px,235px);grid-template-rows:auto minmax(0,1fr)}.mulk-camera-controls{max-height:none;overflow:auto}.mulk-camera-head{padding-top:5px!important;padding-bottom:5px!important}.mulk-camera-capture{flex-wrap:wrap;justify-content:center!important}.mulk-camera-zoom-controls{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto}.mulk-camera-zoom-controls select{grid-column:1/-1;width:100%}.mulk-camera-zoom-controls label span{gap:5px}}
+      @media(orientation:landscape) and (max-height:600px){.mulk-camera-shell{grid-template-columns:minmax(0,1fr) minmax(164px,235px);grid-template-rows:auto minmax(0,1fr)}.mulk-camera-controls{max-height:none;overflow:auto}.mulk-camera-head{padding-top:5px!important;padding-bottom:5px!important}.mulk-camera-capture{flex-wrap:wrap;justify-content:center!important}.mulk-camera-zoom-controls{flex-wrap:wrap;justify-content:center!important}.mulk-camera-zoom-controls select{width:100%}}
       @media(max-height:550px) and (orientation:portrait){.mulk-camera-head{padding-top:5px!important;padding-bottom:5px!important}.mulk-camera-controls{max-height:47dvh}}
     `}</style>
     <header className="mulk-camera-head flex items-center justify-between px-3 py-3 gap-2">
@@ -132,16 +188,23 @@ export function ContinuousCamera({title,mode='series',onShot,onClose,onFallback}
         <button type="button" aria-label="Izgarayı aç veya kapat" aria-pressed={grid} onClick={()=>setGrid(x=>!x)} className="rounded-lg bg-white/10 px-2 py-2 text-xs flex items-center gap-1"><Grid3X3 size={15}/> Izgara</button>
         {torchAvailable&&<button type="button" disabled={busy} onClick={()=>void toggleTorch()} aria-pressed={torch} className="rounded-lg bg-white/10 px-2 py-2 text-xs flex items-center gap-1"><Flashlight size={15}/> Işık</button>}
       </div>
-      {devices.length>1&&<label className="flex items-center gap-2 text-xs">Kamera<select aria-label="Kamera cihazı" disabled={busy} value={deviceId} onChange={e=>{setZoom(1);setDeviceId(e.target.value);}} className="min-w-0 flex-1 rounded-lg bg-white/10 text-white px-2 py-1.5"><option value="" className="bg-slate-900">Otomatik kamera</option>{devices.map((d,i)=><option className="bg-slate-900" key={d.deviceId} value={d.deviceId}>{d.label||`Kamera ${i+1}`}</option>)}</select></label>}
-      <div className="flex items-center gap-2 mulk-camera-zoom-controls">
-        <button type="button" aria-label="Uzaklaştır" onClick={()=>changeZoom(zoom-0.5)} disabled={zoom<=1||busy} className="rounded-lg p-2 bg-white/10 disabled:opacity-40"><Minus size={15}/></button>
-        <label className="flex-1 min-w-0 text-xs"><span className="flex justify-between gap-1 text-[10px]">Yakınlaştırma <b>{zoom.toFixed(1)}×</b></span><input aria-label="Yakınlaştırma" type="range" min="1" max="4" step="0.1" value={zoom} disabled={busy} onChange={e=>changeZoom(Number(e.target.value))} className="w-full accent-teal-400"/></label>
-        <button type="button" aria-label="Yakınlaştır" onClick={()=>changeZoom(zoom+0.5)} disabled={zoom>=4||busy} className="rounded-lg p-2 bg-white/10 disabled:opacity-40"><Plus size={15}/></button>
-        <select aria-label="Fotoğraf oranı" disabled={busy} value={framing} onChange={e=>setFraming(e.target.value as Framing)} className="rounded-lg bg-white/10 text-white px-2 py-2 text-xs">{Object.keys(FRAMINGS).map(f=><option value={f} key={f} className="bg-slate-900">{f==='full'?'Tam':f}</option>)}</select>
+      {devices.length>1&&<label className="flex items-center gap-2 text-xs">Kamera<select aria-label="Kamera cihazı" disabled={busy||lensChanging} value={deviceId} onChange={e=>{setZoom(1);setDeviceId(e.target.value);}} className="min-w-0 flex-1 rounded-lg bg-white/10 text-white px-2 py-1.5"><option value="" className="bg-slate-900">Otomatik kamera</option>{devices.map((d,i)=><option className="bg-slate-900" key={d.deviceId} value={d.deviceId}>{d.label||`Kamera ${i+1}`}</option>)}</select></label>}
+      <div className="flex flex-wrap items-center gap-2 justify-center mulk-camera-zoom-controls">
+        <div role="group" aria-label="Kamera lensleri" className="flex items-center gap-1 rounded-full bg-black/45 border border-white/10 px-2 py-1.5">
+          {([0.5,1,2,3,4] as const).map(preset=>{
+            const disabled=busy||lensChanging||state!=='ready'||(preset===0.5&&!halfAvailable);
+            const selected=Math.abs(displayZoom-preset)<0.05&&!(preset===0.5&&!halfAvailable);
+            return <button type="button" key={preset} aria-label={preset+'×'} aria-pressed={selected}
+              title={preset===0.5&&!halfAvailable?'Bu cihaz veya tarayıcı ultra geniş kamerayı sunmuyor':preset===0.5?'Ultra geniş kamera / cihaz zoomu':preset===1?'Normal kamera':preset+'× dijital kadraj'}
+              disabled={disabled} onClick={()=>void selectLens(preset)} className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full shrink-0 text-xs tabular-nums font-bold transition-colors disabled:opacity-30 ${selected?'bg-[#F7CD57] text-black ring-2 ring-[#F7CD57]/40':'bg-white/10 text-white'}`}>{preset}×</button>;
+          })}
+        </div>
+        <select aria-label="Fotoğraf oranı" disabled={busy||lensChanging} value={framing} onChange={e=>setFraming(e.target.value as Framing)} className="rounded-lg bg-white/10 text-white px-2 py-2 text-xs">{Object.keys(FRAMINGS).map(f=><option value={f} key={f} className="bg-slate-900">{f==='full'?'Tam':f}</option>)}</select>
       </div>
+      {state==='ready'&&facing==='environment'&&!halfAvailable&&<p className="text-[10px] text-center text-slate-400">0.5× yalnızca desteklenen ultra geniş kamerada kullanılabilir.</p>}
       <div className="mulk-camera-capture flex items-center justify-between gap-2">
-        <div className="flex-1 min-w-0 flex items-center gap-2">{lastPreview&&<img src={lastPreview} alt="Son çekilen fotoğraf" className="w-10 h-10 object-cover rounded-lg shrink-0"/>}<span className="text-[10px] text-slate-400">{busy?'Kaydediliyor…':'Dijital zoom'}</span></div>
-        <button type="button" disabled={state!=='ready'||busy} onClick={()=>void capture()} aria-label="Fotoğraf çek" className="w-14 h-14 shrink-0 rounded-full border-4 border-white bg-white/20 flex items-center justify-center disabled:opacity-40"><span className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#167D70]"><Camera className="w-5 h-5"/></span></button>
+        <div className="flex-1 min-w-0 flex items-center gap-2">{lastPreview&&<img src={lastPreview} alt="Son çekilen fotoğraf" className="w-10 h-10 object-cover rounded-lg shrink-0"/>}<span className="text-[10px] text-slate-400">{busy?'Kaydediliyor…':lensChanging?'Lens değişiyor…':physicalUltra&&zoom===1?'0.5× Ultra geniş':zoom>1?`${displayZoom}× Dijital`:`${displayZoom}× Kamera`}</span></div>
+        <button type="button" disabled={state!=='ready'||busy||lensChanging} onClick={()=>void capture()} aria-label="Fotoğraf çek" className="w-14 h-14 shrink-0 rounded-full border-4 border-white bg-white/20 flex items-center justify-center disabled:opacity-40"><span className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#167D70]"><Camera className="w-5 h-5"/></span></button>
         <div className="flex-1 flex justify-end"><button type="button" disabled={busy} onClick={onClose} className="px-3 py-2 rounded-xl text-sm font-semibold bg-[#167D70] flex items-center gap-1 disabled:opacity-40"><Check className="w-4 h-4"/> Bitir</button></div>
       </div>
       {state==='ready'&&onFallback&&<button type="button" disabled={busy} onClick={()=>{stopStream();onFallback();}} className="w-full rounded-lg bg-white/10 py-2 text-xs font-semibold flex justify-center gap-1 items-center"><ImagePlus size={14}/> Cihaz kamerası / dosya seç</button>}

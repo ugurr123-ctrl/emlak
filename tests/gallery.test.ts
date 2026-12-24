@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {getDb} from '../src/db/indexedDb';
+import {getMediaAsset,getDb} from '../src/db/indexedDb';
 import {savePropertyPhotosToGallery,type GalleryBridge,PHOTO_GALLERY_MAX_BYTES} from '../src/services/galleryService';
 import type {PropertyRecord,MediaAssetRecord} from '../src/types/crm';
 
@@ -40,7 +40,7 @@ test('reports only native confirmations and failed IDs, excludes documents and o
  const bridge:GalleryBridge={authorize:async()=>({granted:true}),savePhoto:async()=>{attempted++;if(attempted===2)throw Error('native Photos rejected');return {saved:attempted!==3};}};
  const result=await savePropertyPhotosToGallery(property,undefined,undefined,bridge);
  assert.equal(attempted,3);assert.deepEqual(result,{saved:['a'],failed:['b','foreign','doc','missing','other-agency','too-big','c'],denied:false});
- const db=await getDb();assert.equal((await db.get('mediaBlobs','b'))?.originalBlob.size,binary.length);
+ const db=await getDb();assert.equal((await getMediaAsset('b'))?.originalBlob.size,binary.length);
 });
 test('native bridge is registered, requests only Photos add access and preserves image resource bytes',()=>{
  const swift=readFileSync('ios/App/App/AppDelegate.swift','utf8'),plist=readFileSync('ios/App/App/Info.plist','utf8');

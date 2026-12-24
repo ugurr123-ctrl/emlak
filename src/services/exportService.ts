@@ -29,7 +29,7 @@ import {
   SavedFilterRecord,
   TransactionType,
 } from '../types/crm';
-import { blobToDataUrl, getDb, getMediaAsset } from '../db/indexedDb';
+import { blobToDataUrl, getDb, getMediaAsset, decodeStoredMedia, encodeMediaForStorage, type StoredMediaAsset } from '../db/indexedDb';
 
 export interface SharePrivacyOptions {
   includePhotos: boolean;
@@ -548,7 +548,8 @@ export async function exportFullBackupJson(agencyId: string): Promise<void> {
       db.getAllFromIndex('mediaBlobs', 'by-agency', agencyId),
     ]);
   const mediaBackup: BackupMedia[] = [];
-  for (const { originalBlob, thumbnailBlob, ...meta } of media) {
+  for (const stored of media) {
+    const {originalBlob,thumbnailBlob,...meta}=decodeStoredMedia(stored);
     mediaBackup.push({...meta, originalData: await blobToDataUrl(originalBlob),
       thumbnailData: thumbnailBlob ? await blobToDataUrl(thumbnailBlob) : undefined});
   }
@@ -591,16 +592,17 @@ export async function restoreFromBackupJson(
       throw new Error('Eksik portföy verisi');
   }
   if (parsed.version === 2 && !Array.isArray(parsed.media)) throw new Error('Medya arşivi eksik');
-  const media: MediaAssetRecord[] = (parsed.media || []).map(m => {
+  const media: StoredMediaAsset[] = [];
+  for(const m of parsed.media||[]){
     if (!m || typeof m.id !== 'string' || m.agencyId !== parsed.agencyId || typeof m.propertyId !== 'string')
       throw new Error('Geçersiz medya kaydı');
     const {originalData, thumbnailData, ...meta} = m;
     const originalBlob = decodeMediaData(originalData);
     if (originalBlob.size !== meta.size) throw new Error('Medya boyutu uyuşmuyor');
-    return {...meta, agencyId: targetAgencyId,
+    media.push(await encodeMediaForStorage({...meta, agencyId: targetAgencyId,
       propertyId: meta.propertyId === parsed.agencyId ? targetAgencyId : meta.propertyId,
-      originalBlob, thumbnailBlob: thumbnailData ? decodeMediaData(thumbnailData) : undefined};
-  });
+      originalBlob, thumbnailBlob: thumbnailData ? decodeMediaData(thumbnailData) : undefined}));
+  }
   const db = await getDb();
   const tx = db.transaction(['agencies', ...stores, 'mediaBlobs'] as const, 'readwrite');
   try {

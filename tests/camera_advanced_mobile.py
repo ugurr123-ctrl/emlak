@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright
 URL=os.environ['MULKPRO_TEST_URL'].rstrip('/')+'/'
 PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=')
 def rows(page):
-    return page.evaluate("""async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('mulkpro_offline_crm_v1');q.onsuccess=()=>r(q.result);q.onerror=j});const data=await new Promise((r,j)=>{const q=db.transaction('mediaBlobs').objectStore('mediaBlobs').getAll();q.onsuccess=()=>r(q.result);q.onerror=j});return await Promise.all(data.map(async v=>{let w=0,h=0;try{const im=await createImageBitmap(v.originalBlob);w=im.width;h=im.height;im.close();}catch{}return {id:v.id,w,h,mime:v.mimeType,size:v.size,created:v.createdAt}}))}""")
+    return page.evaluate("""async()=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('mulkpro_offline_crm_v1');q.onsuccess=()=>r(q.result);q.onerror=j});const data=await new Promise((r,j)=>{const q=db.transaction('mediaBlobs').objectStore('mediaBlobs').getAll();q.onsuccess=()=>r(q.result);q.onerror=j});return await Promise.all(data.map(async v=>{let w=0,h=0;try{const im=await createImageBitmap(v.originalBlob instanceof Blob?v.originalBlob:new Blob([v.originalBlob],{type:v.mimeType}));w=im.width;h=im.height;im.close();}catch{}return {id:v.id,w,h,mime:v.mimeType,size:v.size,created:v.createdAt}}))}""")
 def wait_count(page,n):
     for _ in range(50):
         if len(rows(page))==n:return
@@ -19,7 +19,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/tmp/chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'])
     ctx=browser.new_context(viewport={'width':390,'height':844},permissions=['camera'],service_workers='block')
     page=ctx.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.route('https://**/*',lambda r:r.abort())
-    page.add_init_script("""window.__cameraRequests=[];window.__failCamera=false;const original=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=async c=>{window.__cameraRequests.push(c);if(window.__failCamera)throw new DOMException('test denied','NotAllowedError');return original(c);};""")
+    page.add_init_script("""window.__blobWrites=0;const realPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value,...rest){if(this.name==='mediaBlobs'&&(value.originalBlob instanceof Blob||value.thumbnailBlob instanceof Blob)){window.__blobWrites++;throw new DOMException('Error preparing Blob/File data to be stored in object store','UnknownError');}return realPut.call(this,value,...rest);};window.__cameraRequests=[];window.__failCamera=false;const original=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=async c=>{window.__cameraRequests.push(c);if(window.__failCamera)throw new DOMException('test denied','NotAllowedError');return original(c);};""")
     page.goto(URL);page.get_by_text('Atla',exact=True).click()
     page.get_by_text('İlk Portföyü Ekle',exact=True).click()
     for _ in range(4):button(page,'İleri').click()
@@ -29,13 +29,15 @@ with sync_playwright() as p:
     print('PASS single camera opens, saves and closes after one shot',flush=True)
     button(page,'Seri Fotoğraf Çek').click();shutter=button(page,'Fotoğraf çek');shutter.wait_for()
     page.wait_for_function("document.querySelector('video')?.readyState>=2")
+    assert button(page,'0.5×').is_disabled()
     page.evaluate("window.__priorTrack=document.querySelector('video').srcObject.getVideoTracks()[0]")
     button(page,'Ön arka kamerayı değiştir').click()
     page.wait_for_function("window.__cameraRequests.length>=3 && document.querySelector('video')?.readyState>=2")
     assert page.evaluate("window.__priorTrack.readyState")== 'ended'
     assert page.evaluate("window.__cameraRequests.at(-1).video.facingMode.ideal")=='user'
-    button(page,'Yakınlaştır').click();button(page,'Yakınlaştır').click()
-    assert page.get_by_role('slider',name='Yakınlaştırma').input_value()=='2'
+    button(page,'2×').click()
+    assert button(page,'2×').get_attribute('aria-pressed')=='true'
+    assert page.get_by_role('slider',name='Yakınlaştırma').count()==0
     page.get_by_role('combobox',name='Fotoğraf oranı').select_option('4:3')
     button(page,'Fotoğrafı 90 derece döndür').click()
     for width,height in [(320,680),(390,844),(844,390),(568,320)]:
@@ -67,5 +69,6 @@ with sync_playwright() as p:
     page.get_by_text('2 fotoğraf kaydedildi, 1 eklenemedi.',exact=False).wait_for(timeout=15000)
     assert all(v['mime'].startswith('image/') for v in rows(page))
     assert not errors,errors
+    assert page.evaluate('window.__blobWrites')==0
     print('PASS permission denial, native capture chooser fallback, mixed gallery files, MIME recovery and partial failure preserves good files',flush=True)
     browser.close()

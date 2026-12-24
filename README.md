@@ -112,3 +112,13 @@ zengin metin veya düz metin kopyalama ve orijinal fotoğraf ZIP'i sağlar.
 Eksikleri belirtir, girilmeyen özellikleri tahmin etmez; özel müşteri, sahip,
 tapu notu, tam adres ve komisyon bilgilerini otomatik kopyalamaz. Resmi API
 entegrasyonu ve otomatik yayın yoktur. EİDS ve yayınlama portal üzerinden doğrulanır.
+
+Kamera yakınlaştırma çubuğu yerine 0.5× / 1× / 2× / 3× / 4× kısayolları.
+0.5× yalnız tarayıcının açıkça tanımladığı arka ultra geniş kamera veya
+doğrulanmış cihaz zoomu aralığı destekliyorsa etkinleşir; yoksa devre
+dışıdır. 2–4× dijital kadrajdır; sahte ultra geniş görüntü oluşturulmaz.
+
+Safari/WebKit fotoğraf kaydetmede Blob/File hazırlama hatasına karşı yeni medya
+kayıtları IndexedDB'de ArrayBuffer olarak tutulur. Eski Blob kayıtları doğrudan
+okunur; ZIP, galeri, bulut eşitleme ve JSON yedeğinde orijinal MIME ve baytlar
+yeniden Blob'a dönüştürülür. Depo silinmez veya yeniden oluşturulmaz.
