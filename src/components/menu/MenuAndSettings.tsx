@@ -1,3 +1,5 @@
+import {useCloudSession} from '../../services/cloudSession';
+import {isOfficeStaff} from '../../services/cloudSync';
 import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -83,6 +85,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export const MenuAndSettings: React.FC = () => {
+  const staff=isOfficeStaff(useCloudSession().account);
   const {
     agency,
     agencies,
@@ -324,7 +327,7 @@ export const MenuAndSettings: React.FC = () => {
     );
   }
 
-  if (menuSubView === 'export') {
+  if (menuSubView === 'export' && !staff) {
     return (
       <div className="space-y-4">
         {renderBackBar(t('menu.exportTitle'))}
@@ -453,12 +456,12 @@ export const MenuAndSettings: React.FC = () => {
                           <RotateCcw className="w-3.5 h-3.5" />
                           <span>Geri Yükle</span>
                         </button>
-                        <button
+                        {!staff&&<button
                           onClick={() => permanentlyDeleteProperty(p.id)}
                           className="min-h-[36px] px-3 rounded-lg border border-red-200 text-[#DC2626] text-xs font-semibold"
                         >
                           Kalıcı Sil
-                        </button>
+                        </button>}
                       </div>
                     </div>
                   ))}
@@ -483,12 +486,12 @@ export const MenuAndSettings: React.FC = () => {
                         >
                           Geri Yükle
                         </button>
-                        <button
+                        {!staff&&<button
                           onClick={() => permanentlyDeleteCustomer(c.id)}
                           className="min-h-[36px] px-3 rounded-lg border border-red-200 text-[#DC2626] text-xs font-semibold"
                         >
                           Kalıcı Sil
-                        </button>
+                        </button>}
                       </div>
                     </div>
                   ))}
@@ -501,7 +504,7 @@ export const MenuAndSettings: React.FC = () => {
     );
   }
 
-  if (menuSubView === 'agency') {
+  if (menuSubView === 'agency' && !staff) {
     return (
       <div className="space-y-5">
         {renderBackBar(t('menu.agencyTitle'))}
@@ -739,7 +742,7 @@ export const MenuAndSettings: React.FC = () => {
     );
   }
 
-  if (menuSubView === 'security') {
+  if (menuSubView === 'security' && !staff) {
     return (
       <div className="space-y-4">
         {renderBackBar(t('menu.securityTitle'))}
@@ -880,7 +883,7 @@ export const MenuAndSettings: React.FC = () => {
     );
   }
 
-  if (menuSubView === 'plans') {
+  if (menuSubView === 'plans' && !staff) {
     return (
       <div className="space-y-4">
         {renderBackBar(t('menu.plansTitle'))}
@@ -1015,20 +1018,20 @@ export const MenuAndSettings: React.FC = () => {
           <p className="text-xs text-[#718096] mt-0.5">{t('menu.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          {!staff&&<button
             type="button"
             onClick={() => setOnboardingOpen(true)}
             className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-white dark:bg-[#131E2C] border border-slate-200 dark:border-slate-800 text-xs font-semibold text-[#182230] dark:text-slate-200 hover:border-[#167D70] transition-colors"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#167D70] dark:text-teal-400" />
             {t('onboard.replayBtn')}
-          </button>
+          </button>}
           <PWAInstallButton />
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {tiles.map((tile) => {
+        {tiles.filter(tile=>!staff||!['agency','export','security','plans'].includes(tile.id)).map((tile) => {
           const Icon = tile.icon;
           return (
             <button

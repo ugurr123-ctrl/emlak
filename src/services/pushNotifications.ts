@@ -1,5 +1,6 @@
 import { registerSW } from 'virtual:pwa-register';
 import { APPOINTMENT_TYPE_I18N, LanguageCode } from '../i18n/translations';
+import {cloudScopeHeaders} from './cloudSync';
 import {scopedStorageKey} from '../db/indexedDb';
 import { AppointmentRecord } from '../types/crm';
 
@@ -101,7 +102,7 @@ export async function getPushStatus(): Promise<PushStatusInfo> {
 }
 
 async function fetchVapidPublicKey(): Promise<string> {
-  const res = await fetch('/api/push/config');
+  const res = await fetch('/api/push/config',{headers:cloudScopeHeaders()});
   if (!res.ok) throw new Error('Push config unavailable');
   const data = (await res.json()) as { publicKey?: string };
   if (!data.publicKey) throw new Error('Missing VAPID public key');
@@ -158,6 +159,7 @@ export async function enableBackgroundPush(
   const subRes = await fetch('/api/push/subscribe', {
     method: 'POST',
     headers: {
+      ...cloudScopeHeaders(),
       'Content-Type': 'application/json',
       'X-Device-Token': token,
     },
@@ -182,6 +184,7 @@ export async function disableBackgroundPush(): Promise<PushStatusInfo> {
       await fetch('/api/push/unsubscribe', {
         method: 'POST',
         headers: {
+      ...cloudScopeHeaders(),
           'Content-Type': 'application/json',
           'X-Device-Token': token,
         },
@@ -220,6 +223,7 @@ export async function syncAppointmentRemindersToServer(
     const res = await fetch('/api/push/reminders', {
       method: 'PUT',
       headers: {
+      ...cloudScopeHeaders(),
         'Content-Type': 'application/json',
         'X-Device-Token': token,
       },
@@ -235,6 +239,7 @@ export async function syncAppointmentRemindersToServer(
       await fetch('/api/push/subscribe', {
         method: 'POST',
         headers: {
+      ...cloudScopeHeaders(),
           'Content-Type': 'application/json',
           'X-Device-Token': token,
         },
@@ -246,6 +251,7 @@ export async function syncAppointmentRemindersToServer(
       const retry = await fetch('/api/push/reminders', {
         method: 'PUT',
         headers: {
+      ...cloudScopeHeaders(),
           'Content-Type': 'application/json',
           'X-Device-Token': token,
         },
@@ -272,6 +278,7 @@ export async function sendTestBackgroundPush(lang: LanguageCode): Promise<boolea
   const res = await fetch('/api/push/test', {
     method: 'POST',
     headers: {
+      ...cloudScopeHeaders(),
       'Content-Type': 'application/json',
       'X-Device-Token': token,
     },

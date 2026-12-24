@@ -69,7 +69,11 @@ export function installCloudCRM(app:express.Express,dataDir:string){
   CREATE TABLE IF NOT EXISTS workspaces(user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,version INTEGER NOT NULL,iv BLOB NOT NULL,tag BLOB NOT NULL,ciphertext BLOB NOT NULL,updated INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS workspace_history(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,version INTEGER NOT NULL,iv BLOB NOT NULL,tag BLOB NOT NULL,ciphertext BLOB NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(user_id,version));
   CREATE TABLE IF NOT EXISTS media_objects(user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,digest TEXT NOT NULL,size INTEGER NOT NULL,iv BLOB NOT NULL,tag BLOB NOT NULL,ciphertext BLOB NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(user_id,digest));
-  CREATE TABLE IF NOT EXISTS invites(token_hash TEXT PRIMARY KEY,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);`);
+  CREATE TABLE IF NOT EXISTS invites(token_hash TEXT PRIMARY KEY,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS office_memberships(owner_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,member_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,created INTEGER NOT NULL,PRIMARY KEY(owner_id,member_id),CHECK(owner_id<>member_id));
+  CREATE TABLE IF NOT EXISTS office_invites(id TEXT PRIMARY KEY,token_hash TEXT UNIQUE NOT NULL,owner_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,email TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX IF NOT EXISTS office_member_idx ON office_memberships(member_id);
+  CREATE INDEX IF NOT EXISTS office_invite_idx ON office_invites(owner_id,expires);`);
   const now=()=>Date.now();
   const cookieOptions={httpOnly:true,secure,sameSite:'strict' as const,path:'/',maxAge:7*86400000};
   const router=express.Router();
@@ -98,20 +102,43 @@ export function installCloudCRM(app:express.Express,dataDir:string){
     const acc=getAccount(req);if(!acc)return void makeError(res,401,'Oturum açın.');
     res.locals.account=acc;next();
   }
+  function publicAccount(acc:Account){
+    const offices=db.prepare('SELECT o.owner_id AS id,a.email FROM office_memberships o JOIN accounts a ON a.id=o.owner_id WHERE o.member_id=? ORDER BY o.created,o.owner_id').all(acc.id);
+    return {id:acc.id,email:acc.email,role:acc.role,offices};
+  }
+  function requireWorkspace(req:Request,res:Response,next:NextFunction){
+    requireAccount(req,res,()=>{
+      const acc=res.locals.account as Account,claimed=req.get('x-mulkpro-account'),workspace=req.get('x-mulkpro-workspace')||acc.id;
+      if(claimed&&claimed!==acc.id)return void makeError(res,401,'Bu oturum başka hesaba ait. Yeniden giriş yapın.');
+      if(workspace!==acc.id&&(!claimed||!db.prepare('SELECT 1 FROM office_memberships WHERE owner_id=? AND member_id=?').get(workspace,acc.id)))return void makeError(res,403,'Bu ofise erişiminiz yok.');
+      res.locals.workspaceId=workspace;res.locals.officeStaff=workspace!==acc.id;next();
+    });
+  }
+  function ownerOnly(req:Request,res:Response,next:NextFunction){
+    requireWorkspace(req,res,()=>{if(res.locals.officeStaff)return void makeError(res,403,'Bu işlem ofis yöneticisine aittir.');next();});
+  }
+  function officeInvite(token:string,email:string){return db.prepare('SELECT id,owner_id FROM office_invites WHERE token_hash=? AND email=? AND expires>? AND used=0').get(hash(token),email,now()) as {id:string;owner_id:string}|undefined;}
+  function acceptOffice(invite:{id:string;owner_id:string},memberId:string){
+    if(invite.owner_id===memberId)throw Error('own office');
+    if(Number((db.prepare('SELECT count(*) AS n FROM office_memberships WHERE owner_id=?').get(invite.owner_id) as any).n)>=100&&!db.prepare('SELECT 1 FROM office_memberships WHERE owner_id=? AND member_id=?').get(invite.owner_id,memberId))throw Error('office full');
+    if(Number(db.prepare('UPDATE office_invites SET used=1 WHERE id=? AND expires>? AND used=0').run(invite.id,now()).changes)!==1)throw Error('invite consumed');
+    db.prepare('INSERT OR IGNORE INTO office_memberships VALUES(?,?,?)').run(invite.owner_id,memberId,now());
+  }
   function issueSession(acc:Account,res:Response){
     db.prepare('DELETE FROM sessions WHERE expires<=?').run(now());
     const token=random();db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(hash(token),acc.id,now()+7*86400000);
     res.cookie(cookieName,token,cookieOptions);
-    res.json({account:{id:acc.id,email:acc.email,role:acc.role}});
+    res.json({account:publicAccount(acc)});
   }
   const count=()=>Number((db.prepare('SELECT count(*) AS n FROM accounts').get() as any).n);
   const setupToken=process.env.MULKPRO_SETUP_TOKEN||'';
-  router.get('/status',(req,res)=>{const acc=getAccount(req);res.json({enabled:true,setupAvailable:count()===0&&setupToken.length>=32,account:acc?{id:acc.id,email:acc.email,role:acc.role}:null});});
+  router.get('/status',(req,res)=>{const acc=getAccount(req);res.json({enabled:true,setupAvailable:count()===0&&setupToken.length>=32,account:acc?publicAccount(acc):null});});
   router.post('/register',rate,express.json({limit:'8kb'}),async(req,res)=>{
     const email=emailNorm(req.body?.email),password=req.body?.password,token=typeof req.body?.token==='string'?req.body.token:'';
     if(!email||!passwordOK(password)||token.length<32||token.length>128)return makeError(res,400,'E-posta, en az 12 karakterli şifre ve davet kodu gerekli.');
     const first=count()===0&&setupToken.length>=32&&equal(token,setupToken);
-    if(!first&&!db.prepare('SELECT 1 FROM invites WHERE token_hash=? AND expires>? AND used=0').get(hash(token),now()))return makeError(res,403,'Kurulum/davet kodu geçersiz.');
+    const shared=!first?officeInvite(token,email):undefined;
+    if(!first&&!shared&&!db.prepare('SELECT 1 FROM invites WHERE token_hash=? AND expires>? AND used=0').get(hash(token),now()))return makeError(res,403,'Kurulum/davet kodu geçersiz.');
     try{
       const salt=crypto.randomBytes(16).toString('hex');
       const derived=await scrypt(password,salt,64) as Buffer;
@@ -119,8 +146,9 @@ export function installCloudCRM(app:express.Express,dataDir:string){
       db.exec('BEGIN IMMEDIATE');
       try{
         if(first&&count()!==0)throw Error('setup consumed');
-        if(!first&&Number(db.prepare('UPDATE invites SET used=1 WHERE token_hash=? AND expires>? AND used=0').run(hash(token),now()).changes)!==1)throw Error('invite consumed');
+        if(!first&&!shared&&Number(db.prepare('UPDATE invites SET used=1 WHERE token_hash=? AND expires>? AND used=0').run(hash(token),now()).changes)!==1)throw Error('invite consumed');
         db.prepare('INSERT INTO accounts VALUES (?,?,?,?,?,?)').run(acc.id,acc.email,acc.role,acc.salt,acc.password_hash,now());
+        if(shared)acceptOffice(shared,acc.id);
         db.exec('COMMIT');
       }catch(e){db.exec('ROLLBACK');return makeError(res,409,'Hesap oluşturulamadı veya kod kullanıldı.');}
       issueSession(acc,res);
@@ -135,9 +163,48 @@ export function installCloudCRM(app:express.Express,dataDir:string){
     issueSession(acc,res);
   });
   router.post('/logout',(req,res)=>{const token=sessionToken(req);if(token)db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(token));res.clearCookie(cookieName,{path:'/',secure,sameSite:'strict',httpOnly:true});res.json({ok:true});});
-  router.post('/invite',requireAccount,(req,res)=>{
+  router.post('/invite',ownerOnly,(req,res)=>{
     if(res.locals.account.role!=='owner')return makeError(res,403,'Yalnızca kurucu davet oluşturabilir.');
     const token=random();db.prepare('INSERT INTO invites VALUES (?,?,0)').run(hash(token),now()+86400000);res.json({token,expiresInHours:24});
+  });
+  router.get('/office/members',ownerOnly,(_req,res)=>{
+    const id=res.locals.account.id;
+    const members=db.prepare('SELECT a.id,a.email,m.created FROM office_memberships m JOIN accounts a ON a.id=m.member_id WHERE m.owner_id=? ORDER BY m.created').all(id);
+    const invites=db.prepare('SELECT id,email,expires FROM office_invites WHERE owner_id=? AND used=0 AND expires>? ORDER BY expires').all(id,now());
+    res.json({members,invites});
+  });
+  router.post('/office/invite',express.json({limit:'8kb'}),ownerOnly,(req,res)=>{
+    const acc=res.locals.account as Account,email=emailNorm(req.body?.email);
+    if(!email||email===acc.email)return makeError(res,400,'Çalışanın farklı e-posta adresini girin.');
+    if(db.prepare('SELECT 1 FROM office_memberships m JOIN accounts a ON m.member_id=a.id WHERE m.owner_id=? AND a.email=?').get(acc.id,email))return makeError(res,409,'Bu çalışan zaten ofis üyesi.');
+    const row=getRow(acc.id);
+    if(!row||!decrypt(row,acc.id).records.agencies?.length)return makeError(res,409,'Önce ofis kayıtlarınızı sunucuya eşitleyin.');
+    if(Number((db.prepare('SELECT count(*) AS n FROM office_memberships WHERE owner_id=?').get(acc.id) as any).n)>=100)return makeError(res,409,'Ofis çalışan sınırı 100 kişi.');
+    const token=random(),expires=now()+24*3600000;
+    db.exec('BEGIN IMMEDIATE');try{
+      db.prepare('DELETE FROM office_invites WHERE owner_id=? AND (email=? OR expires<=?)').run(acc.id,email,now());
+      if(Number((db.prepare('SELECT count(*) AS n FROM office_invites WHERE owner_id=? AND used=0 AND expires>?').get(acc.id,now()) as any).n)>=100){db.exec('ROLLBACK');return makeError(res,429,'Bekleyen davet sınırına ulaşıldı.');}
+      db.prepare('INSERT INTO office_invites VALUES (?,?,?,?,?,0)').run(crypto.randomUUID(),hash(token),acc.id,email,expires);db.exec('COMMIT');
+    }catch{db.exec('ROLLBACK');return makeError(res,500,'Davet oluşturulamadı.');}
+    res.json({token,expiresInHours:24,email});
+  });
+  router.post('/office/join',express.json({limit:'8kb'}),requireAccount,(req,res)=>{
+    const acc=res.locals.account as Account,token=typeof req.body?.token==='string'?req.body.token:'';
+    if(token.length!==43)return makeError(res,400,'Geçerli davet kodu girin.');
+    const invite=officeInvite(token,acc.email);if(!invite||invite.owner_id===acc.id)return makeError(res,403,'Davet geçersiz, süresi doldu veya başka e-posta adresine ait.');
+    db.exec('BEGIN IMMEDIATE');try{acceptOffice(invite,acc.id);db.exec('COMMIT');}catch{db.exec('ROLLBACK');return makeError(res,409,'Davet kullanılamadı.');}
+    res.json({account:publicAccount(acc),workspaceId:invite.owner_id});
+  });
+  router.delete('/office/invites/:id',ownerOnly,(req,res)=>{
+    db.prepare('DELETE FROM office_invites WHERE id=? AND owner_id=? AND used=0').run(req.params.id,res.locals.account.id);res.json({ok:true});
+  });
+  router.delete('/office/members/:id',ownerOnly,(req,res)=>{
+    const id=res.locals.account.id;
+    db.exec('BEGIN IMMEDIATE');try{
+      db.prepare('DELETE FROM office_invites WHERE owner_id=? AND email=(SELECT email FROM accounts WHERE id=?) AND used=0').run(id,req.params.id);
+      db.prepare('DELETE FROM office_memberships WHERE owner_id=? AND member_id=?').run(id,req.params.id);db.exec('COMMIT');
+    }catch{db.exec('ROLLBACK');return makeError(res,500,'Üyelik kaldırılamadı.');}
+    res.json({ok:true});
   });
   const getRow=(id:string)=>db.prepare('SELECT * FROM workspaces WHERE user_id=?').get(id) as any;
   function decrypt(row:any,id:string){
@@ -145,14 +212,14 @@ export function installCloudCRM(app:express.Express,dataDir:string){
     decipher.setAAD(Buffer.from(id+':'+row.version));decipher.setAuthTag(row.tag);
     return JSON.parse(Buffer.concat([decipher.update(row.ciphertext),decipher.final()]).toString('utf8'));
   }
-  router.post('/media/missing',requireAccount,express.json({limit:'2mb'}),(req,res)=>{
+  router.post('/media/missing',requireWorkspace,express.json({limit:'2mb'}),requireWorkspace,(req,res)=>{
     const refs=req.body?.refs;
     if(!Array.isArray(refs)||refs.length>20000||!refs.every(digestOK))return makeError(res,400,'Geçersiz medya listesi.');
     const exists=db.prepare('SELECT 1 FROM media_objects WHERE user_id=? AND digest=?');
-    res.json({missing:[...new Set<string>(refs)].filter(ref=>!exists.get(res.locals.account.id,ref))});
+    res.json({missing:[...new Set<string>(refs)].filter(ref=>!exists.get(res.locals.workspaceId,ref))});
   });
-  router.put('/media/:digest',requireAccount,express.raw({type:'application/octet-stream',limit:maxMedia}),(req,res)=>{
-    const id=res.locals.account.id,ref=req.params.digest,bytes=req.body;
+  router.put('/media/:digest',requireWorkspace,express.raw({type:'application/octet-stream',limit:maxMedia}),requireWorkspace,(req,res)=>{
+    const id=res.locals.workspaceId,ref=req.params.digest,bytes=req.body;
     if(!digestOK(ref)||!Buffer.isBuffer(bytes)||hashBytes(bytes)!==ref)return makeError(res,400,'Geçersiz medya veya içerik özeti.');
     if(db.prepare('SELECT 1 FROM media_objects WHERE user_id=? AND digest=?').get(id,ref))return res.json({ok:true});
     const used=Number((db.prepare('SELECT COALESCE(sum(size),0) AS n FROM media_objects WHERE user_id=?').get(id) as any).n);
@@ -162,8 +229,8 @@ export function installCloudCRM(app:express.Express,dataDir:string){
     db.prepare('INSERT OR IGNORE INTO media_objects VALUES(?,?,?,?,?,?,?)').run(id,ref,bytes.length,iv,cipher.getAuthTag(),encrypted,now());
     res.json({ok:true});
   });
-  router.get('/media/:digest',requireAccount,(req,res)=>{
-    const id=res.locals.account.id,ref=req.params.digest;if(!digestOK(ref))return makeError(res,400,'Geçersiz medya.');
+  router.get('/media/:digest',requireWorkspace,(req,res)=>{
+    const id=res.locals.workspaceId,ref=req.params.digest;if(!digestOK(ref))return makeError(res,400,'Geçersiz medya.');
     const row=db.prepare('SELECT * FROM media_objects WHERE user_id=? AND digest=?').get(id,ref) as any;
     if(!row)return makeError(res,404,'Medya bulunamadı.');
     try{const d=crypto.createDecipheriv('aes-256-gcm',key,row.iv);d.setAAD(Buffer.from(id+':media:'+ref));d.setAuthTag(row.tag);
@@ -178,21 +245,41 @@ export function installCloudCRM(app:express.Express,dataDir:string){
       return original&&original.size===m.size&&(!m.thumbnailRef||q.get(id,m.thumbnailRef));
     });
   }
-  router.get('/workspace/version',requireAccount,(_req,res)=>{
-    const row=db.prepare('SELECT version,updated FROM workspaces WHERE user_id=?').get(res.locals.account.id) as any;
+  router.get('/workspace/version',requireWorkspace,(_req,res)=>{
+    const row=db.prepare('SELECT version,updated FROM workspaces WHERE user_id=?').get(res.locals.workspaceId) as any;
     res.json({version:row?.version||0,updatedAt:row?.updated||null});
   });
-  router.get('/workspace',requireAccount,(_req,res)=>{
-    const id=res.locals.account.id,row=getRow(id);
-    try{res.json(row?{version:row.version,workspace:decrypt(row,id)}:{version:0,workspace:null});}catch{makeError(res,500,'Sunucu yedeği okunamadı.');}
+  const staffAgencies=(rows:unknown[])=>rows.map((a:any)=>{const {pinCodeHash,...safe}=a;return {...safe,pinLockEnabled:false};});
+  router.get('/workspace',requireWorkspace,(_req,res)=>{
+    const id=res.locals.workspaceId,row=getRow(id);
+    try{
+      if(!row)return res.json({version:0,workspace:null});
+      const workspace=decrypt(row,id) as Workspace;
+      if(res.locals.officeStaff)workspace.records.agencies=staffAgencies(workspace.records.agencies);
+      res.json({version:row.version,workspace});
+    }catch{makeError(res,500,'Sunucu yedeği okunamadı.');}
   });
-  router.put('/workspace',requireAccount,express.json({limit:maxBytes}), (req,res)=>{
-    const id=res.locals.account.id,base=req.body?.baseVersion,workspace=req.body?.workspace;
+  router.put('/workspace',requireWorkspace,express.json({limit:maxBytes}),requireWorkspace, (req,res)=>{
+    const id=res.locals.workspaceId,base=req.body?.baseVersion,workspace=req.body?.workspace;
     if(!Number.isSafeInteger(base)||base<0||!isWorkspace(workspace))return makeError(res,400,'Geçersiz veri veya sürüm.');
-    const raw=Buffer.from(JSON.stringify(workspace));if(raw.length>maxBytes-1024)return makeError(res,413,'Kayıt bilgileri 16 MB sınırını aşıyor.');
     if(!checkMedia(id,workspace))return makeError(res,400,'Medya yüklemesi tamamlanmadı.');
     const row=getRow(id);const current=row?.version||0;
     if(current!==base)return res.status(409).json({error:'Başka cihaz değişiklik yaptı.',version:current});
+    if(res.locals.officeStaff){
+      if(!row)return makeError(res,403,'Ofis alanını önce yönetici oluşturmalıdır.');
+      try{
+        const previous=decrypt(row,id) as Workspace;
+        // Employees may manage records but cannot change company settings, remove offices, or permanently delete portfolios/customers.
+        const sorted=(rows:unknown[])=>JSON.stringify([...rows].sort((a:any,b:any)=>a.id.localeCompare(b.id)));
+        if(sorted(staffAgencies(previous.records.agencies))!==sorted(workspace.records.agencies))return makeError(res,403,'Ofis ayarlarını yalnızca yönetici değiştirebilir.');
+        for(const k of ['properties','customers']){
+          const ids=new Set(workspace.records[k].map((r:any)=>r.id));
+          if(previous.records[k].some((r:any)=>!ids.has(r.id)))return makeError(res,403,'Kalıcı silme yalnızca yöneticinin yetkisindedir.');
+        }
+        workspace.records.agencies=previous.records.agencies;
+      }catch{return makeError(res,500,'Ofis yetkileri doğrulanamadı.');}
+    }
+    const raw=Buffer.from(JSON.stringify(workspace));if(raw.length>maxBytes-1024)return makeError(res,413,'Kayıt bilgileri 16 MB sınırını aşıyor.');
     const version=current+1,iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv);
     cipher.setAAD(Buffer.from(id+':'+version));const ciphertext=Buffer.concat([cipher.update(raw),cipher.final()]),tag=cipher.getAuthTag();
     db.exec('BEGIN IMMEDIATE');try{
@@ -204,5 +291,5 @@ export function installCloudCRM(app:express.Express,dataDir:string){
   });
   router.use((err: any,_req: Request,res: Response,_next:NextFunction)=>makeError(res,err?.type==='entity.too.large'?413:400,err?.type==='entity.too.large'?'İstek boyut sınırını aşıyor.':'Geçersiz istek.'));
   app.use('/api/cloud',router);
-  app.use('/api/push',sameOrigin,requireAccount);
+  app.use('/api/push',sameOrigin,ownerOnly);
 }

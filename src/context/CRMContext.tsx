@@ -25,6 +25,8 @@ import {
 import { clearDemoData, seedOptInDemoData } from '../services/demoData';
 import { generateId } from '../constants/catalog';
 import { useI18n } from './I18nContext';
+import {useCloudSession} from '../services/cloudSession';
+import {isOfficeStaff} from '../services/cloudSync';
 import {
   PushStatusInfo,
   disableBackgroundPush,
@@ -158,6 +160,8 @@ const ACTIVE_AGENCY_KEY = 'mulkpro_active_agency_id';
 const ONBOARDING_DONE_KEY = 'mulkpro_onboarding_done';
 
 export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const {account}=useCloudSession();
+  const staff=isOfficeStaff(account);
   const [ready, setReady] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -257,7 +261,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     refreshWorkspace().then((ws) => {
-      if (ws.agency.pinLockEnabled && ws.agency.pinCodeHash) {
+      if (!staff && ws.agency.pinLockEnabled && ws.agency.pinCodeHash) {
         setIsLocked(true);
       }
       setReady(true);
@@ -290,12 +294,12 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Check Web Push subscription status on boot
   useEffect(() => {
-    getPushStatus().then(setPushStatus);
+    if(!staff)getPushStatus().then(setPushStatus);
   }, []);
 
   // Automatically sync upcoming appointments to the background push server
   useEffect(() => {
-    if (!ready || !isOnline || !pushStatus.subscribed) return;
+    if (staff || !ready || !isOnline || !pushStatus.subscribed) return;
     syncAppointmentRemindersToServer(appointments, lang).then((count) => {
       setSyncedReminderCount(count);
     });
@@ -303,7 +307,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Fallback local reminder checker when offline or not subscribed to server push
   useEffect(() => {
-    if (!ready || typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+    if (staff || !ready || typeof Notification === 'undefined' || Notification.permission !== 'granted') {
       return;
     }
     const timer = window.setInterval(async () => {
@@ -334,6 +338,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [ready, isOnline, pushStatus.subscribed, appointments, locale, t]);
 
   const enablePushAlerts = useCallback(async () => {
+    if(staff)return;
     setPushBusy(true);
     try {
       const next = await enableBackgroundPush(appointments, lang);
@@ -355,6 +360,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [appointments, lang, showToast, t]);
 
   const disablePushAlerts = useCallback(async () => {
+    if(staff)return;
     setPushBusy(true);
     try {
       const next = await disableBackgroundPush();
@@ -367,6 +373,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [showToast, t]);
 
   const sendTestPushAlert = useCallback(async () => {
+    if(staff)return;
     setPushBusy(true);
     try {
       const ok = await sendTestBackgroundPush(lang);
@@ -399,13 +406,14 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const lockApp = useCallback(() => {
-    if (agency.pinLockEnabled && agency.pinCodeHash) {
+    if (!staff && agency.pinLockEnabled && agency.pinCodeHash) {
       setIsLocked(true);
     }
   }, [agency.pinLockEnabled, agency.pinCodeHash]);
 
   const updateAgency = useCallback(
     async (patch: Partial<AgencyProfile>) => {
+      if(staff)return;
       const db = await getDb();
       const updated: AgencyProfile = {
         ...agency,
@@ -429,6 +437,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createNewAgency = useCallback(
     async (name: string, advisorName: string) => {
+      if(staff)return;
       const db = await getDb();
       const newId = generateId('agency');
       const created = {
@@ -492,6 +501,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const permanentlyDeleteProperty = useCallback(
     async (id: string) => {
+      if(staff)return;
       const db = await getDb();
       const target = await db.get('properties', id);
       if (!target || target.agencyId !== activeAgencyId || !target.deletedAt) return;
@@ -572,6 +582,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const permanentlyDeleteCustomer = useCallback(
     async (id: string) => {
+      if(staff)return;
       const db = await getDb();
       const target = await db.get('customers', id);
       if (!target || target.agencyId !== activeAgencyId || !target.deletedAt) return;
@@ -683,12 +694,14 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const loadDemoWorkspace = useCallback(async () => {
+    if(staff)return;
     await seedOptInDemoData(activeAgencyId);
     await refreshWorkspace();
     showToast('Örnek çalışma kayıtları eklendi (tek tıkla kaldırılabilir).', 'success');
   }, [activeAgencyId, refreshWorkspace, showToast]);
 
   const removeDemoWorkspace = useCallback(async () => {
+    if(staff)return;
     await clearDemoData(activeAgencyId);
     await refreshWorkspace();
     showToast('Tüm örnek kayıtlar temizlendi. Gerçek kayıtlarınız korundu.', 'info');
