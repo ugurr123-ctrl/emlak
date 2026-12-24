@@ -10,10 +10,18 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "node --import tsx --test tests/crm.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@capacitor/cli": "8.3.10",
+    "@capacitor/core": "8.3.10",
+    "@capacitor/filesystem": "8.1.7",
+    "@capacitor/geolocation": "8.2.7",
+    "@capacitor/ios": "8.3.10",
+    "@capacitor/local-notifications": "8.3.2",
+    "@capacitor/share": "8.0.4",
     "@google/genai": "^2.4.0",
+    "@noble/hashes": "2.5.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/web-push": "^3.6.4",
     "@vis.gl/react-google-maps": "^1.10.2",

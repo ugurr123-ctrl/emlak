@@ -1,3 +1,4 @@
+import {canGetLocation,getCurrentLocation} from '../../services/nativePlatform';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AdvancedMarker,
@@ -142,12 +143,12 @@ export const SmartMapView: React.FC<SmartMapViewProps> = ({ properties, onSelect
   };
 
   const handleLocateMe = () => {
-    if (!navigator.geolocation) {
+    if (!canGetLocation()) {
       setGpsNotice('Tarayıcınız konum servisini desteklemiyor.');
       return;
     }
     setGpsNotice('Konumunuz alınıyor...');
-    navigator.geolocation.getCurrentPosition(
+    getCurrentLocation(
       (pos) => {
         const pt = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         setUserPos(pt);

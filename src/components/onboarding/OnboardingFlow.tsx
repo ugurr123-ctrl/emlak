@@ -94,7 +94,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
         <div className="max-w-4xl mx-auto h-14 px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 shrink-0">
             <img
-              src="/icon.svg"
+              src="/pwa-192x192.png"
               alt="MülkPro"
               className="w-8 h-8 rounded-lg shrink-0"
             />
@@ -134,7 +134,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
             <div className="space-y-8">
               <div className="text-center max-w-xl mx-auto space-y-3">
                 <div className="w-16 h-16 rounded-2xl bg-[#122B40] dark:bg-[#167D70] mx-auto flex items-center justify-center shadow-sm">
-                  <img src="/icon.svg" alt="MülkPro" className="w-12 h-12 rounded-xl" />
+                  <img src="/pwa-192x192.png" alt="MülkPro" className="w-12 h-12 rounded-xl" />
                 </div>
                 <h1 className="text-2xl sm:text-4xl font-display font-bold tracking-tight text-[#182230] dark:text-white text-balance">
                   {t('onboard.welcomeTitle')}

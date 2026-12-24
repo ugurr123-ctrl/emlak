@@ -1,3 +1,4 @@
+import {canGetLocation,getCurrentLocation} from '../../services/nativePlatform';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building,
@@ -623,12 +624,12 @@ export const PropertyWizard: React.FC = () => {
                   type="button"
                   disabled={gpsLoading}
                   onClick={() => {
-                    if (!navigator.geolocation) {
+                    if (!canGetLocation()) {
                       showToast('Tarayıcınız GPS konum servisini desteklemiyor.', 'warning');
                       return;
                     }
                     setGpsLoading(true);
-                    navigator.geolocation.getCurrentPosition(
+                    getCurrentLocation(
                       (pos) => {
                         setForm((prev) => ({
                           ...prev,

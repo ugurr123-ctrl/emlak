@@ -1,3 +1,4 @@
+import {shareFile} from '../../services/nativePlatform';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -110,15 +111,8 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
       showToast('Belge dosyası yerel kasada bulunamadı.', 'warning');
       return;
     }
-    const url = URL.createObjectURL(asset.originalBlob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = doc.name || asset.fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-    showToast(`"${doc.name}" indirildi.`, 'success');
+    try {await shareFile(asset.originalBlob,doc.name || asset.fileName);}
+    catch {showToast('Dosya paylaşılamadı veya işlem iptal edildi.','warning');}
   };
 
   const allPhotos = property.photoRooms.flatMap((r) =>

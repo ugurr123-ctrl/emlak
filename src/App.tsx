@@ -1,3 +1,5 @@
+import {isNativeIOS} from './services/nativePlatform';
+import {installNativeReminderListener} from './services/nativeReminders';
 import React, { useEffect, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { I18nProvider, useI18n } from './context/I18nContext';
@@ -43,6 +45,7 @@ function CRMWorkspaceRouter() {
       window.history.replaceState({}, '', window.location.pathname);
     }
 
+    if(isNativeIOS()){const listener=installNativeReminderListener(()=>{setOnboardingOpen(false);setActiveTab('menu');setMenuSubView('calendar');});return ()=>{void listener.then(h=>h.remove()).catch(()=>{});};}
     if ('serviceWorker' in navigator) {
       const onSwMessage = (event: MessageEvent) => {
         if (event.data?.type === 'OPEN_CALENDAR') {

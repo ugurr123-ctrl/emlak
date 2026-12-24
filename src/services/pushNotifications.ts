@@ -1,3 +1,5 @@
+import {isNativeIOS} from './nativePlatform';
+import {nativeReminderStatus,enableNativeReminders,disableNativeReminders,nativeSyncReminders,testNativeReminder} from './nativeReminders';
 import { registerSW } from 'virtual:pwa-register';
 import { APPOINTMENT_TYPE_I18N, LanguageCode } from '../i18n/translations';
 import {cloudScopeHeaders} from './cloudSync';
@@ -9,7 +11,7 @@ const DEVICE_TOKEN_KEY = 'mulkpro_push_device_token';
 let swInitialized = false;
 
 export function initServiceWorker(): void {
-  if (swInitialized || typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (isNativeIOS() || swInitialized || typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
   swInitialized = true;
   try {
     registerSW({ immediate: true });
@@ -63,6 +65,7 @@ export function isIosRequiringInstall(): boolean {
 }
 
 export async function getPushStatus(): Promise<PushStatusInfo> {
+  if(isNativeIOS())return nativeReminderStatus();
   const needsIosInstall = isIosRequiringInstall();
   const supported =
     typeof window !== 'undefined' &&
@@ -130,6 +133,7 @@ export async function enableBackgroundPush(
   appointments: AppointmentRecord[],
   lang: LanguageCode
 ): Promise<PushStatusInfo> {
+  if(isNativeIOS())return enableNativeReminders(appointments,lang);
   initServiceWorker();
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') {
@@ -175,6 +179,7 @@ export async function enableBackgroundPush(
 }
 
 export async function disableBackgroundPush(): Promise<PushStatusInfo> {
+  if(isNativeIOS())return disableNativeReminders();
   if (!('serviceWorker' in navigator)) return getPushStatus();
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
@@ -202,6 +207,7 @@ export async function syncAppointmentRemindersToServer(
   appointments: AppointmentRecord[],
   lang: LanguageCode
 ): Promise<number> {
+  if(isNativeIOS())return nativeSyncReminders(appointments,lang);
   if (
     typeof window === 'undefined' ||
     !('serviceWorker' in navigator) ||
@@ -271,6 +277,7 @@ export async function syncAppointmentRemindersToServer(
 }
 
 export async function sendTestBackgroundPush(lang: LanguageCode): Promise<boolean> {
+  if(isNativeIOS())return testNativeReminder();
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
   if (!sub) return false;

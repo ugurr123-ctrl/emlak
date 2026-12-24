@@ -1,3 +1,5 @@
+import {isNativeIOS} from '../../services/nativePlatform';
+import {clearNativeReminders} from '../../services/nativeReminders';
 import React,{useContext,useEffect,useState} from 'react';
 import {Cloud, LockKeyhole, ShieldCheck, Unplug, LogIn, UserPlus, RefreshCw, LogOut, Download} from 'lucide-react';
 import {setAccountScope} from '../../db/indexedDb';
@@ -17,7 +19,7 @@ function selectWorkspace(account:CloudAccount):CloudAccount{
  const workspaceId=preferred===account.id?account.id:account.offices?.find(o=>o.id===preferred)?.id||(!preferred?account.offices?.[0]?.id:undefined)||account.id;
  return {...account,workspaceId};
 }
-function enterAccount(account:CloudAccount){setAccountScope(cloudScopeId(account));setCloudRequestScope(account);if(isOfficeStaff(account))localStorage.setItem(scopedStorageKey('mulkpro_onboarding_done'),'1');localStorage.setItem(CACHE,JSON.stringify(account));localStorage.setItem(MODE,'cloud');}
+function enterAccount(account:CloudAccount){const prior=cachedAccount();if(isNativeIOS()&&(!prior||cloudScopeId(prior)!==cloudScopeId(account)||isOfficeStaff(account)))void clearNativeReminders();setAccountScope(cloudScopeId(account));setCloudRequestScope(account);if(isOfficeStaff(account))localStorage.setItem(scopedStorageKey('mulkpro_onboarding_done'),'1');localStorage.setItem(CACHE,JSON.stringify(account));localStorage.setItem(MODE,'cloud');}
 
 
 export function CloudAccountGate({children}:{children:React.ReactNode}){
@@ -37,7 +39,7 @@ export function CloudAccountGate({children}:{children:React.ReactNode}){
      if(!info.enabled){localStorage.setItem(MODE,'local');setSession({account:null,offline:false});return;}
      localStorage.setItem(MODE,'cloud');
      if(info.account){const selected=selectWorkspace(info.account);enterAccount(selected);const result=await syncWorkspace(selected,true);if(isOfficeStaff(selected)&&!['synced','conflict'].includes(result.state))throw Error('Ofis kayıtları doğrulanamadı.');setSession({account:selected,offline:false});}
-     else {setRegister(Boolean(info.setupAvailable));localStorage.removeItem(CACHE);}
+     else {if(isNativeIOS())void clearNativeReminders();setRegister(Boolean(info.setupAvailable));localStorage.removeItem(CACHE);}
    }catch{
      if(!navigator.onLine&&localStorage.getItem(MODE)==='local'){setAccountScope(null);setSession({account:null,offline:true});}
      else {setOffline(true);setError('Sunucuya bağlanılamadı. İnternet bağlantısını kontrol edin.');}
@@ -80,7 +82,7 @@ export function CloudAccountGate({children}:{children:React.ReactNode}){
  const cache=cachedAccount();
  return <main className="min-h-[100dvh] bg-[#F5F7FA] dark:bg-[#0B131E] flex items-center justify-center px-5 py-8 pt-safe pb-safe">
  <div className="w-full max-w-md">
-   <div className="mb-6 text-center"><div className="mx-auto w-16 h-16 rounded-2xl bg-[#122B40] flex items-center justify-center"><img src="/icon.svg" alt="MülkPro" className="w-12 h-12 rounded-xl"/></div>
+   <div className="mb-6 text-center"><div className="mx-auto w-16 h-16 rounded-2xl bg-[#122B40] flex items-center justify-center"><img src="/pwa-192x192.png" alt="MülkPro" className="w-12 h-12 rounded-xl"/></div>
      <h1 className="text-3xl font-bold mt-4 text-[#122B40]">MülkPro</h1><p className="text-sm text-slate-500">Gayrimenkul çalışma alanınız</p>
    </div>
    <section className="rounded-3xl bg-white shadow-sm border border-slate-200 p-6 space-y-4">

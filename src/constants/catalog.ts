@@ -1,3 +1,4 @@
+import {secureUUID} from '../services/secureDigest';
 import {
   AppointmentType,
   CurrencyCode,
@@ -383,7 +384,7 @@ export function generateId(prefix = 'id'): string {
 
 export function generatePortfolioNo(_existingCount: number): string {
   const year = new Date().getFullYear();
-  const seq = crypto.randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase();
+  const seq = secureUUID().replace(/-/g, '').slice(0, 10).toUpperCase();
   return `MP-${year}-${seq}`;
 }
 

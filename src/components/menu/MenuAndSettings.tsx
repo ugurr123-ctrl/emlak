@@ -340,9 +340,8 @@ export const MenuAndSettings: React.FC = () => {
             </p>
             <div className="flex flex-wrap gap-2">
               <button
-                onClick={() => {
-                  exportPropertiesExcel(properties);
-                  showToast('Excel (.xls) dosyası indirildi.', 'success');
+                onClick={async() => {
+                  try{await exportPropertiesExcel(properties);showToast('Excel (.xls) dosyası hazır.', 'success');}catch{showToast('Dosya paylaşılamadı veya işlem iptal edildi.','warning');}
                 }}
                 className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#122B40] text-white text-xs font-semibold flex items-center justify-center gap-1.5"
               >
@@ -350,9 +349,8 @@ export const MenuAndSettings: React.FC = () => {
                 <span>Excel İndir</span>
               </button>
               <button
-                onClick={() => {
-                  exportPropertiesCsv(properties);
-                  showToast('CSV dosyası indirildi.', 'success');
+                onClick={async() => {
+                  try{await exportPropertiesCsv(properties);showToast('CSV dosyası hazır.', 'success');}catch{showToast('Dosya paylaşılamadı veya işlem iptal edildi.','warning');}
                 }}
                 className="flex-1 min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5"
               >

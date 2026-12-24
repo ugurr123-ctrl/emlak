@@ -1,3 +1,4 @@
+import {canGetLocation,getCurrentLocation} from '../../services/nativePlatform';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AdvancedMarker,
@@ -166,12 +167,12 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({ location, 
   };
 
   const handleLocateGps = () => {
-    if (!navigator.geolocation) {
+    if (!canGetLocation()) {
       setGpsStatus('Cihazınız konum servisini desteklemiyor.');
       return;
     }
     setGpsStatus('GPS konumu alınıyor...');
-    navigator.geolocation.getCurrentPosition(
+    getCurrentLocation(
       (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));

@@ -1,3 +1,4 @@
+import {shareFile} from './nativePlatform';
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import {
@@ -67,16 +68,7 @@ export function buildShareTitle(property: PropertyRecord, options: SharePrivacyO
   return [...location, property.roomCount, TRANSACTION_LABELS[property.transactionType], CATEGORY_LABELS[property.category]].filter(Boolean).join(' ');
 }
 
-function triggerDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
+async function triggerDownload(blob: Blob, filename: string) {await shareFile(blob, filename);}
 
 /**
  * Transliterates Turkish chars safely for built-in jsPDF Helvetica font to prevent garbled glyphs.
@@ -370,7 +362,7 @@ export async function exportPropertyPresentationPdf(
     288
   );
 
-  doc.save(`${property.portfolioNo}_Sunum.pdf`);
+  await triggerDownload(doc.output('blob'),`${property.portfolioNo}_Sunum.pdf`);
 }
 
 /**
@@ -403,14 +395,14 @@ export async function exportPropertyPhotosZip(
   if (count === 0) return 0;
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });
-  triggerDownload(zipBlob, `${property.portfolioNo}_Fotograflar.zip`);
+  await triggerDownload(zipBlob, `${property.portfolioNo}_Fotograflar.zip`);
   return count;
 }
 
 /**
  * Exports properties list to CSV with UTF-8 BOM (Excel Turkish compatible)
  */
-export function exportPropertiesCsv(properties: PropertyRecord[]): void {
+export async function exportPropertiesCsv(properties: PropertyRecord[]): Promise<void> {
   const headers = [
     'Portföy No',
     'Başlık',
@@ -464,7 +456,7 @@ export function exportPropertiesCsv(properties: PropertyRecord[]): void {
     );
 
   const csvContent = '\uFEFF' + [headers.map(escape).join(';'), ...rows].join('\r\n');
-  triggerDownload(
+  await triggerDownload(
     new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }),
     `MulkPro_Portfoyler_${toLocalDateKey(new Date())}.csv`
   );
@@ -473,7 +465,7 @@ export function exportPropertiesCsv(properties: PropertyRecord[]): void {
 /**
  * Exports properties & customers to Excel-readable HTML spreadsheet (.xls)
  */
-export function exportPropertiesExcel(properties: PropertyRecord[]): void {
+export async function exportPropertiesExcel(properties: PropertyRecord[]): Promise<void> {
   const active = properties.filter((p) => !p.deletedAt);
   const escapeCell = (value: unknown) => {
     const raw = String(value ?? '');
@@ -515,7 +507,7 @@ export function exportPropertiesExcel(properties: PropertyRecord[]): void {
     </table>
   </body></html>`;
 
-  triggerDownload(
+  await triggerDownload(
     new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' }),
     `MulkPro_Portfoyler_${toLocalDateKey(new Date())}.xls`
   );
@@ -566,7 +558,7 @@ export async function exportFullBackupJson(agencyId: string): Promise<void> {
     agency, properties, owners, customers, appointments, quickNotes, savedFilters, drafts,
     media: mediaBackup,
   };
-  triggerDownload(new Blob([JSON.stringify(payload)], { type: 'application/json' }),
+  await triggerDownload(new Blob([JSON.stringify(payload)], { type: 'application/json' }),
     `MulkPro_TamYedek_${toLocalDateKey(new Date())}.json`);
 }
 

@@ -1,3 +1,4 @@
+import {digestSHA256} from '../services/secureDigest';
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import {
   AgencyProfile,
@@ -335,7 +336,7 @@ export async function loadAgencyWorkspace(agencyId: string) {
 
 export async function hashPin(pin: string): Promise<string> {
   const encoded = new TextEncoder().encode(`mulkpro_pin_${pin}`);
-  const buffer = await crypto.subtle.digest('SHA-256', encoded);
+  const buffer = await digestSHA256(encoded);
   return Array.from(new Uint8Array(buffer))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
@@ -359,7 +360,7 @@ export const CLOUD_STORES = ['agencies','properties','owners','customers','appoi
 
 export type CloudWorkspace = {schema:2;records:Record<typeof CLOUD_STORES[number],any[]>};
 export async function blobDigest(blob:Blob):Promise<string>{
-  const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+  const hash=await digestSHA256(await blob.arrayBuffer());
   return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');
 }
 export async function captureCloudWorkspace(): Promise<{workspace:CloudWorkspace;blobs:Map<string,Blob>}> {
