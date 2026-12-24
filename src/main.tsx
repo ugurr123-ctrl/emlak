@@ -1,6 +1,9 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { installViewportGestureGuard } from './services/viewportGestureGuard';
+
+installViewportGestureGuard(document);
 
 // Tier-1 Google Maps Platform Demo Key quota & auth listener
 (window as unknown as Record<string, unknown>).gm_authFailure = () => {
