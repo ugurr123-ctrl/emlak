@@ -66,13 +66,19 @@ interface MulkProSchema extends DBSchema {
 }
 
 const DB_NAME = 'mulkpro_offline_crm_v1';
+let accountScope: string | null = null;
+export function setAccountScope(id: string | null) {
+  if (dbPromise && accountScope !== id) throw new Error('Database scope cannot change during a session');
+  accountScope = id;
+}
+export const scopedStorageKey = (key: string) => accountScope ? `${key}:${accountScope}` : key;
 const DB_VERSION = 1;
 
 let dbPromise: Promise<IDBPDatabase<MulkProSchema>> | null = null;
 
 export function getDb(): Promise<IDBPDatabase<MulkProSchema>> {
   if (!dbPromise) {
-    dbPromise = openDB<MulkProSchema>(DB_NAME, DB_VERSION, {
+    dbPromise = openDB<MulkProSchema>(accountScope ? DB_NAME + '_' + accountScope : DB_NAME, DB_VERSION, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('agencies')) {
           db.createObjectStore('agencies', { keyPath: 'id' });
@@ -347,4 +353,53 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
 export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
   const res = await fetch(dataUrl);
   return res.blob();
+}
+
+export const CLOUD_STORES = ['agencies','properties','owners','customers','appointments','quickNotes','savedFilters','drafts','mediaBlobs'] as const;
+
+export type CloudWorkspace = {schema:2;records:Record<typeof CLOUD_STORES[number],any[]>};
+export async function blobDigest(blob:Blob):Promise<string>{
+  const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+  return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');
+}
+export async function captureCloudWorkspace(): Promise<{workspace:CloudWorkspace;blobs:Map<string,Blob>}> {
+  const db=await getDb();
+  const tx=db.transaction(CLOUD_STORES,'readonly');
+  const result=await Promise.all(CLOUD_STORES.map(k=>tx.objectStore(k).getAll()));
+  await tx.done;
+  const records = {} as CloudWorkspace['records'];
+  const blobs=new Map<string,Blob>();
+  for (let i=0;i<CLOUD_STORES.length;i++) {
+    const k=CLOUD_STORES[i], rows=result[i].sort((a,b)=>a.id.localeCompare(b.id));
+    if(k==='mediaBlobs'){
+      records[k]=[];
+      for(const {originalBlob,thumbnailBlob,...meta} of rows as MediaAssetRecord[]){
+        const originalRef=await blobDigest(originalBlob);blobs.set(originalRef,originalBlob);
+        const thumbnailRef=thumbnailBlob?await blobDigest(thumbnailBlob):undefined;
+        if(thumbnailRef&&thumbnailBlob)blobs.set(thumbnailRef,thumbnailBlob);
+        records[k].push({...meta,originalRef,thumbnailRef,thumbnailMime:thumbnailBlob?.type});
+      }
+    }else records[k]=rows;
+  }
+  return {workspace:{schema:2,records},blobs};
+}
+
+export async function replaceCloudWorkspace(snapshot:CloudWorkspace,blobs:Map<string,Blob>):Promise<void>{
+  if(!snapshot||snapshot.schema!==2||CLOUD_STORES.some(k=>!Array.isArray(snapshot.records?.[k])))throw Error('Invalid workspace');
+  const rawMedia=snapshot.records.mediaBlobs.map(({originalRef,thumbnailRef,thumbnailMime,...meta})=>{
+    const original=blobs.get(originalRef);
+    const thumb=thumbnailRef?blobs.get(thumbnailRef):undefined;
+    if(!original || original.size!==meta.size || (thumbnailRef&&!thumb))throw Error('Eksik veya geçersiz medya');
+    return {...meta,originalBlob:original.slice(0,original.size,meta.mimeType),thumbnailBlob:thumb?.slice(0,thumb.size,thumbnailMime||'image/jpeg')};
+  });
+  const db=await getDb(); const tx=db.transaction([...CLOUD_STORES,'syncQueue'] as const,'readwrite');
+  try{
+    for(const k of CLOUD_STORES){
+      const store=tx.objectStore(k);
+      await store.clear();
+      for(const r of k==='mediaBlobs'?rawMedia:snapshot.records[k])await store.put(r);
+    }
+    await tx.objectStore('syncQueue').clear();await tx.done;
+  }catch(err){try{tx.abort();}catch{}await tx.done.catch(()=>{});throw err;}
+  for(const cache of [thumbUrlCache,fullUrlCache])for(const id of Object.keys(cache)){URL.revokeObjectURL(cache[id]);delete cache[id];}
 }

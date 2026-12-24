@@ -1,5 +1,6 @@
 import { registerSW } from 'virtual:pwa-register';
 import { APPOINTMENT_TYPE_I18N, LanguageCode } from '../i18n/translations';
+import {scopedStorageKey} from '../db/indexedDb';
 import { AppointmentRecord } from '../types/crm';
 
 const DEVICE_TOKEN_KEY = 'mulkpro_push_device_token';
@@ -18,12 +19,12 @@ export function initServiceWorker(): void {
 
 function getOrCreateDeviceToken(): string {
   try {
-    const existing = localStorage.getItem(DEVICE_TOKEN_KEY);
+    const existing = localStorage.getItem(scopedStorageKey(DEVICE_TOKEN_KEY));
     if (existing && existing.length >= 32) return existing;
     const bytes = new Uint8Array(24);
     crypto.getRandomValues(bytes);
     const created = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem(DEVICE_TOKEN_KEY, created);
+    localStorage.setItem(scopedStorageKey(DEVICE_TOKEN_KEY), created);
     return created;
   } catch {
     throw new Error('Cihaz kimliği güvenli şekilde saklanamadı.');

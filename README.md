@@ -15,11 +15,22 @@ Varsayılan port 3000; `PORT` değişkeniyle değiştirilebilir. Geliştirme: `n
 Üretimde HTTPS arkasında çalıştırın ve `MULKPRO_DATA_DIR` (varsayılan .data) dizinini kalıcı özel bir diske bağlayın. VAPID anahtarları ve push abonelikleri bu dizinde saklanır; Git'e yüklenmez. Kendi Google Maps anahtarınızı kullanmak isterseniz `VITE_GOOGLE_MAPS_API_KEY` ayarlayın. Anahtar olmadan yerel koordinat haritası çalışır; kullanıcı isterse OpenStreetMap sokak haritasını açar (görüntüleme için internet gerekir; [kullanım koşulları](https://operations.osmfoundation.org/policies/tiles/)). Ticari yüksek trafik için uygun tile sağlayıcısına geçin.
 
 ## Veri ve gizlilik
-- Portföyler, müşteriler, belgeler ve fotoğraflar tarayıcının IndexedDB'sinde saklanır. Sunucuya otomatik portföy senkronizasyonu **yoktur**.
+- Portföyler, müşteriler, belgeler ve fotoğraflar tarayıcının IndexedDB'sinde saklanır. Yerel modda sunucuya senkronizasyon yoktur; bulut modunda oturum açılan hesapla eşitlenir.
 - Tam JSON yedeği (v2) orijinal medya ve küçük önizlemeleri içerir; eski v1 yedekleri fotoğrafları içermez. Yedekler kişisel bilgiler içerir, özel ve güvenli yerde saklanmalıdır. Büyük medya arşivlerinde işlem bellek gerektirir.
-- PIN arayüz kilididir, veritabanı şifrelemesi değildir. Gerçek çok kullanıcılı/ticari dağıtım için sunucu tarafı kimlik doğrulama, yetkilendirme, veri şifreleme ve yedek politikası gereklidir.
+- PIN arayüz kilididir ve cihazdaki IndexedDB verilerini şifrelemez. Bulut modunda ayrı hesap, sunucu erişim kontrolü ve sunucu arşivi şifrelemesi kullanılır; ticari ekip yönetimi ve resmi gizlilik politikası ayrıca gereklidir.
 - Web Push isteğe bağlıdır. Sunucuda müşteri adı, açık adres veya randevu notu değil, hatırlatma zamanı ve görev türü bulunur. iPhone kapalı uygulama bildirimi için desteklenen iOS sürümü ve ana ekrana kurulum gerekir.
-- Sahibinden otomatik ilan yükleme, gerçek ödeme, bulut veritabanı ve cihazlar arası otomatik paylaşım bu sürümde bağlı değildir. İlan metinleri yerel şablonlardan oluşturulur; haritadan adres otomatik araması Google API anahtarıyla mümkündür.
+- Sahibinden otomatik ilan yükleme ve gerçek ödeme bu sürümde bağlı değildir. Bulut veritabanı isteğe bağlıdır; aşağıdaki kurulumla eşitleme açılır. İlan metinleri yerel şablonlardan oluşturulur; haritadan adres otomatik araması Google API anahtarıyla mümkündür.
 
 ## Doğrulama
 `npm test`: eşleştirme, HTML ve paylaşım güvenliği, arama, fotoğraflı yedek geri yükleme ve ofisler arası çakışma testleri. `tests/mobile_smoke.py`: mobil Chromium arayüzünde sentetik verilerle kayıt ve dışa aktarma. Çalıştırmak için Python Playwright ve Chromium kurulumu, `CHROMIUM_PATH`, `MULKPRO_TEST_URL` ortam değişkenleri. Bu testler gerçek telefonun kamera, GPS donanımı, üretim harita ve push hizmetini doğrulamaz.
+
+## Bulut çalışma modu (Keyubu / Docker)
+- Node 24, SQLite WAL, sunucuya özel kalıcı volume, port 38122 yalnızca loopback.
+- Üretim: geçerli TLS sertifikalı HTTPS reverse proxy zorunludur. Önce mevcut 80/443 servislerini kontrol edin; diğer uygulamaların proxy yapılandırmasını değiştirmeden yalnızca MülkPro hostu ekleyin.
+- `MULKPRO_ORIGIN=https://sizin-alan-adiniz`, `MULKPRO_SETUP_TOKEN=$(openssl rand -hex 32)` değerlerini sunucuda özel .env dosyasına kaydedin (chmod 600); gerçek .env ve veritabanını GitHub'a eklemeyin.
+- `docker compose -p mulkpro up -d --build`, `docker compose -p mulkpro ps`. Sağlık kontrolü: `curl http://127.0.0.1:38122/api/cloud/status`.
+- İlk kullanıcı tek kullanımlık kurulum koduyla kendi e-posta ve en az 12 karakterli şifresini oluşturur. Davetler tek kullanımlı ve 24 saat geçerli; davet edilen hesap ayrı çalışma alanına sahiptir, ortak ofis üyeliği henüz yoktur.
+- Scrypt ile tuzlu şifre özeti, HttpOnly/SameSite cookie, oturum iptali, istek kaynağı doğrulaması, giriş deneme sınırı, hesap bazlı yalıtım. Portföy/müşteri veri arşivi ve medya AES-256-GCM ile şifreli; şifreleme anahtarı `/data/crm/workspace.key` içinde ve ayrı korunmalıdır. Hesap e-postası/oturum meta verisi SQLite'da tutulur.
+- Medya içeriği SHA-256 ile doğrulanır ve ayrı yüklenir; hesap başına 5 GB, tek medya başına 128 MB, metaveri isteği 16 MB. Sunucudaki son üç önceki sürüm saklanır; farklı cihazlarda eş zamanlı değişiklikte veri sessizce ezilmez, kullanıcıya çakışma mesajı gösterilir. Çakışmada yerel yedek alıp sunucu sürümünü seçebilir.
+- Cihazlar arası normal eşitleme ve ilk girişte indirme desteklenir; uygulama açıkken diğer cihaz güncellemeleri yaklaşık 15 saniyede kontrol edilir. Ağ yoksa yerel IndexedDB kullanılır. Eski hesap dışı PWA verisini önce JSON yedekle, yeni hesapta yedekten yükle; otomatik veri taşıma yok.
+- Hesap ve medya silme politikası, otomatik bakım ve ticari ölçekte çok kullanıcılı ekip rolleri yayımdan önce planlanmalıdır. Medya önceki sürümler için tutulur; kota dolarsa yönetici bakımı gerekir. Sunucu volume'u ve şifreleme anahtarı birlikte, güvenli ayrı yerde yedeklenmelidir.

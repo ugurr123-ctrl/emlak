@@ -1,0 +1,22 @@
+services:
+  mulkpro:
+    build: .
+    image: mulkpro-crm:cloud-v1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:38122:3000"
+    environment:
+      MULKPRO_CLOUD: "1"
+      MULKPRO_ORIGIN: "${MULKPRO_ORIGIN:?HTTPS address required}"
+      MULKPRO_SETUP_TOKEN: "${MULKPRO_SETUP_TOKEN:?Owner setup token required}"
+      MULKPRO_DATA_DIR: /data
+    volumes:
+      - mulkpro_data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+    mem_limit: 1536m
+volumes:
+  mulkpro_data:

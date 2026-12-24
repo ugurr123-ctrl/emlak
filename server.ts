@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as webpush from 'web-push';
+import {installCloudCRM} from './server/cloud-crm.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -441,6 +442,7 @@ setInterval(() => {
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  installCloudCRM(app, DATA_DIR);
   app.use(express.json({ limit: '100kb' }));
 
   app.get('/api/push/config', (_req, res) => {

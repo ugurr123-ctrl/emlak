@@ -18,6 +18,7 @@ import {
   createDefaultAgency,
   enqueueSync,
   getDb,
+  scopedStorageKey,
   hashPin,
   loadAgencyWorkspace,
 } from '../db/indexedDb';
@@ -162,7 +163,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [activeAgencyId, setActiveAgencyId] = useState<string>(() => {
-    return localStorage.getItem(ACTIVE_AGENCY_KEY) || DEFAULT_AGENCY_ID;
+    return localStorage.getItem(scopedStorageKey(ACTIVE_AGENCY_KEY)) || DEFAULT_AGENCY_ID;
   });
 
   const [agency, setAgency] = useState<AgencyProfile>(() => createDefaultAgency(DEFAULT_AGENCY_ID));
@@ -198,14 +199,14 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isLocked, setIsLocked] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(ONBOARDING_DONE_KEY) !== '1';
+      return localStorage.getItem(scopedStorageKey(ONBOARDING_DONE_KEY)) !== '1';
     } catch {
       return false;
     }
   });
   const completeOnboarding = useCallback(() => {
     try {
-      localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+      localStorage.setItem(scopedStorageKey(ONBOARDING_DONE_KEY), '1');
     } catch {
       // ignore storage errors
     }
@@ -419,7 +420,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const switchAgency = useCallback(async (newAgencyId: string) => {
-    localStorage.setItem(ACTIVE_AGENCY_KEY, newAgencyId);
+    localStorage.setItem(scopedStorageKey(ACTIVE_AGENCY_KEY), newAgencyId);
     setActiveAgencyId(newAgencyId);
     setSelectedPropertyId(null);
     setSelectedCustomerId(null);
