@@ -82,11 +82,13 @@ interface CRMContextValue {
     mode: 'quick' | 'detailed';
     draftId?: string;
     editPropertyId?: string;
+    initialStep?: number;
   };
   openPropertyWizard: (opts: {
     mode: 'quick' | 'detailed';
     draftId?: string;
     editPropertyId?: string;
+    initialStep?: number;
   }) => void;
   closePropertyWizard: () => void;
   quickCustomerModalOpen: boolean;
@@ -194,6 +196,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     mode: 'quick' | 'detailed';
     draftId?: string;
     editPropertyId?: string;
+    initialStep?: number;
   }>({ open: false, mode: 'detailed' });
   const [quickCustomerModalOpen, setQuickCustomerModalOpen] = useState(false);
   const [quickAppointmentModalOpen, setQuickAppointmentModalOpen] = useState(false);

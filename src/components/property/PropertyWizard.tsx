@@ -58,7 +58,8 @@ import {
 } from '../../types/crm';
 import { LocationPickerMap } from '../map/LocationPickerMap';
 import { PhotoStudioStep } from './PhotoStudioStep';
-import { deleteMediaAsset, saveMediaAsset } from '../../db/indexedDb';
+import { ContinuousCamera } from './ContinuousCamera';
+import { deleteMediaAsset, saveMediaAsset, commitPropertyMediaEdit,discardUnreferencedPropertyMedia } from '../../db/indexedDb';
 
 const CATEGORY_CARDS: { id: PropertyCategory; label: string; icon: React.ElementType }[] = [
   { id: 'daire', label: 'Daire', icon: Building2 },
@@ -135,6 +136,7 @@ export const PropertyWizard: React.FC = () => {
     wizardState,
     closePropertyWizard,
     saveProperty,
+    refreshWorkspace,
     saveOwner,
     saveDraft,
     deleteDraft,
@@ -147,12 +149,13 @@ export const PropertyWizard: React.FC = () => {
   const editingProp = wizardState.editPropertyId
     ? properties.find((p) => p.id === wizardState.editPropertyId)
     : undefined;
+  const mediaOnly=Boolean(editingProp&&wizardState.initialStep===5);
   const existingDraft = wizardState.draftId
     ? drafts.find((d) => d.id === wizardState.draftId)
     : undefined;
 
   const [draftId] = useState<string>(existingDraft?.id || generateId('draft'));
-  const [step, setStep] = useState<number>(existingDraft?.currentStep || 1);
+  const [step, setStep] = useState<number>(existingDraft?.currentStep || wizardState.initialStep || 1);
   const [customFeatureInput, setCustomFeatureInput] = useState('');
   const [customRoomMode, setCustomRoomMode] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -161,6 +164,13 @@ export const PropertyWizard: React.FC = () => {
   const draftTimerRef = useRef<number | null>(null);
   const docInputRef = useRef<HTMLInputElement>(null);
   const quickCamRef = useRef<HTMLInputElement>(null);
+  const quickGalleryRef=useRef<HTMLInputElement>(null);
+  const [quickCamera,setQuickCamera]=useState(false);
+  const [quickPhotoBusy,setQuickPhotoBusy]=useState(false);
+  const [mediaBusy,setMediaBusy]=useState(false);
+  const mediaBusyRef=useRef(false);
+  const addedMedia=useRef(new Set<string>()),removedMedia=useRef(new Set<string>());
+  const updateMediaBusy=(busy:boolean)=>{mediaBusyRef.current=busy;setMediaBusy(busy);};
 
   const [form, setForm] = useState<PropertyRecord>(() => {
     const now = new Date().toISOString();
@@ -281,6 +291,7 @@ export const PropertyWizard: React.FC = () => {
     };
   });
 
+  const baselineMedia=useRef({photoRooms:form.photoRooms,videoMediaIds:form.videoMediaIds,coverMediaId:form.coverMediaId});
   const isLand = LAND_CATEGORIES.includes(form.category);
   const quickPhotoCount = form.photoRooms.reduce((s, r) => s + r.mediaIds.length, 0);
 
@@ -305,15 +316,18 @@ export const PropertyWizard: React.FC = () => {
   }, [form, step, draftId, agency.id, wizardState.mode, editingProp, saveDraft, showToast]);
 
   const handleClose = async () => {
-    if (saving) return;
+    if (saving||mediaBusyRef.current||quickPhotoBusy) return;
     if (editingProp) {
-      if (window.confirm('Kaydedilmemiş değişikliklerden çıkılsın mı?')) closePropertyWizard();
+      if (!window.confirm('Kaydedilmemiş değişikliklerden çıkılsın mı? Mevcut portföy fotoğrafları korunur.'))return;
+      try{await discardUnreferencedPropertyMedia(agency.id,form.id,[...addedMedia.current]);}catch{showToast('Geçici dosyalar daha sonra temizlenebilir.','warning');}
+      closePropertyWizard();
       return;
     }
     if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
     try {
       await saveDraft({id: draftId, agencyId: agency.id, mode: wizardState.mode,
         currentStep: step, data: form, updatedAt: new Date().toISOString()});
+      await discardUnreferencedPropertyMedia(agency.id,form.id,[...removedMedia.current]).catch(()=>{});
       closePropertyWizard();
     } catch {
       showToast('Taslak kaydedilemedi. Bilgileri korumak için ekran açık tutuldu.', 'error');
@@ -360,35 +374,23 @@ export const PropertyWizard: React.FC = () => {
     });
   };
 
-  const handleQuickPhotoUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const added: string[] = [];
-    for (const file of Array.from(files)) {
+  const handleQuickPhotoUpload = async (files: FileList | File[] | null) => {
+    if (!files || files.length === 0||mediaBusyRef.current) return;
+    updateMediaBusy(true);
+    try{for (const file of Array.from(files)) {
       if (!file.type.startsWith('image/')) continue;
       const asset = await saveMediaAsset({
-        agencyId: agency.id,
-        propertyId: form.id,
-        kind: 'photo',
-        file,
-        fileName: file.name || `hizli_${Date.now()}.jpg`,
+        agencyId: agency.id, propertyId: form.id, kind: 'photo',
+        file, fileName: file.name || `hizli_${Date.now()}.jpg`,
       });
-      added.push(asset.id);
-    }
-    if (added.length > 0) {
+      addedMedia.current.add(asset.id);
       setForm((prev) => {
         const rooms = [...prev.photoRooms];
-        if (rooms.length === 0) {
-          rooms.push({ id: 'genel', name: 'Genel', mediaIds: added });
-        } else {
-          rooms[0] = { ...rooms[0], mediaIds: [...rooms[0].mediaIds, ...added] };
-        }
-        return {
-          ...prev,
-          photoRooms: rooms,
-          coverMediaId: prev.coverMediaId || added[0],
-        };
+        if (!rooms.length) rooms.push({id:'genel',name:'Genel',mediaIds:[asset.id]});
+        else rooms[0] = {...rooms[0],mediaIds:[...rooms[0].mediaIds,asset.id]};
+        return {...prev,photoRooms:rooms,coverMediaId:prev.coverMediaId||asset.id};
       });
-    }
+    }}finally{updateMediaBusy(false);}
   };
 
   const handleDocumentUpload = async (files: FileList | null) => {
@@ -420,11 +422,19 @@ export const PropertyWizard: React.FC = () => {
   };
 
   const handleFinalSave = async (targetStatus: 'aktif' | 'taslak') => {
-    if (savedRef.current || saving) return;
+    if (savedRef.current || saving || mediaBusyRef.current || quickPhotoBusy) return;
     savedRef.current = true;
     if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
     setSaving(true);
     try {
+      if(mediaOnly){
+        await commitPropertyMediaEdit(agency.id,form.id,baselineMedia.current,form);
+        await discardUnreferencedPropertyMedia(agency.id,form.id,[...removedMedia.current,...addedMedia.current]).catch(()=>{});
+        await refreshWorkspace();
+        closePropertyWizard();
+        showToast('Portföy fotoğrafları güncellendi.','success');
+        return;
+      }
       const now = new Date().toISOString();
       // Auto-build clean title if left blank
       const autoTitle =
@@ -495,6 +505,7 @@ export const PropertyWizard: React.FC = () => {
       if (!editingProp) {
         await deleteDraft(draftId);
       }
+      await discardUnreferencedPropertyMedia(agency.id,form.id,[...removedMedia.current,...addedMedia.current]).catch(()=>{});
       closePropertyWizard();
       setSelectedPropertyId(finalRecord.id);
       setActiveTab('portfolios');
@@ -504,9 +515,9 @@ export const PropertyWizard: React.FC = () => {
           : `${finalRecord.portfolioNo} aktif portföy olarak kaydedildi.`,
         'success'
       );
-    } catch {
+    } catch(error) {
       savedRef.current = false;
-      showToast('Portföy kaydedilemedi. Bilgileriniz ekranda duruyor; yeniden deneyin.', 'error');
+      showToast(mediaOnly&&error instanceof Error?error.message:'Portföy kaydedilemedi. Bilgileriniz ekranda duruyor; yeniden deneyin.', 'error');
     } finally {
       setSaving(false);
     }
@@ -516,19 +527,22 @@ export const PropertyWizard: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-50 bg-[#F5F7FA] dark:bg-[#0B131E] flex flex-col overflow-hidden">
+      {quickCamera&&<ContinuousCamera title="Hızlı portföy fotoğrafı" onShot={file=>handleQuickPhotoUpload([file])} onClose={()=>setQuickCamera(false)} onFallback={()=>{setQuickCamera(false);quickCamRef.current?.click();}}/>}
       {/* Top Wizard Header */}
-      <header className="h-14 pt-safe bg-white dark:bg-[#131E2C] border-b border-slate-200 dark:border-slate-800 px-4 lg:px-8 flex items-center justify-between gap-3 shrink-0">
+      <header className="min-h-14 pt-safe bg-white dark:bg-[#131E2C] border-b border-slate-200 dark:border-slate-800 px-4 lg:px-8 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={handleClose}
+            disabled={saving||mediaBusy||quickPhotoBusy}
+            aria-label="Düzenlemeyi kapat"
             className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-[#182230] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="w-5 h-5" />
           </button>
           <div className="min-w-0">
             <h1 className="text-sm sm:text-base font-bold text-[#182230] dark:text-white truncate">
-              {editingProp
+              {mediaOnly ? "Fotoğrafları düzenle" : editingProp
                 ? `Portföy Düzenle · ${editingProp.portfolioNo}`
                 : isQuick
                   ? 'Hızlı Gayrimenkul Kaydı'
@@ -542,18 +556,18 @@ export const PropertyWizard: React.FC = () => {
           </div>
         </div>
 
-        <button
+        {!mediaOnly&&<button
           type="button"
           onClick={() => handleFinalSave('taslak')}
-          disabled={saving}
+          disabled={saving||mediaBusy||quickPhotoBusy}
           className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#182230] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
         >
           {editingProp ? "Değişiklikleri kaydet" : "Taslak Kaydet"}
-        </button>
+        </button>}
       </header>
 
       {/* Step Progress Bar (Detailed mode) */}
-      {!isQuick && (
+      {!isQuick && !mediaOnly && (
         <div className="bg-white dark:bg-[#131E2C] border-b border-slate-200/80 dark:border-slate-800 px-4 lg:px-8 py-2.5 shrink-0">
           <div className="max-w-4xl mx-auto">
             <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -571,6 +585,7 @@ export const PropertyWizard: React.FC = () => {
                   <button
                     key={t}
                     type="button"
+                    disabled={saving||mediaBusy||quickPhotoBusy}
                     onClick={() => setStep(sNum)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                       active
@@ -601,24 +616,25 @@ export const PropertyWizard: React.FC = () => {
                   ref={quickCamRef}
                   type="file"
                   accept="image/*"
-                  multiple
                   capture="environment"
                   className="hidden"
                   onChange={(e) => {
-                    handleQuickPhotoUpload(e.target.files);
-                    e.target.value = '';
+                    const files=Array.from(e.target.files||[]);e.target.value='';
+                    if(files.length){setQuickPhotoBusy(true);void handleQuickPhotoUpload(files).catch(()=>showToast('Bazı fotoğraflar kaydedilemedi. Önceki çekimler korundu.','warning')).finally(()=>setQuickPhotoBusy(false));}
                   }}
                 />
-                <button
+                <input ref={quickGalleryRef} type="file" accept="image/*" multiple className="hidden" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(files.length){setQuickPhotoBusy(true);void handleQuickPhotoUpload(files).catch(()=>showToast('Bazı fotoğraflar kaydedilemedi. Önceki çekimler korundu.','warning')).finally(()=>setQuickPhotoBusy(false));}}}/>
+                <div className="grid grid-cols-2 gap-2"><button
                   type="button"
-                  onClick={() => quickCamRef.current?.click()}
+                  disabled={quickPhotoBusy}
+                  onClick={() => setQuickCamera(true)}
                   className="min-h-[64px] px-4 rounded-2xl border-2 border-dashed border-[#167D70]/50 bg-white dark:bg-[#131E2C] flex items-center justify-center gap-2.5 text-sm font-semibold text-[#167D70] dark:text-teal-300"
                 >
                   <Camera className="w-5 h-5" />
                   <span>
-                    {quickPhotoCount > 0 ? `${quickPhotoCount} Fotoğraf Eklendi (+)` : 'Fotoğraf Çek / Seç'}
+                    {quickPhotoCount > 0 ? `${quickPhotoCount} Fotoğraf (+)` : 'Seri Çekim'}
                   </span>
-                </button>
+                </button><button type="button" disabled={quickPhotoBusy} onClick={()=>quickGalleryRef.current?.click()} className="min-h-[64px] px-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131E2C] text-xs font-semibold">Galeriden Seç</button></div>
 
                 <button
                   type="button"
@@ -1538,6 +1554,9 @@ export const PropertyWizard: React.FC = () => {
                   onChangeRooms={(rooms) => setForm((p) => ({ ...p, photoRooms: rooms }))}
                   onChangeCover={(id) => setForm((p) => ({ ...p, coverMediaId: id }))}
                   onChangeVideos={(ids) => setForm((p) => ({ ...p, videoMediaIds: ids }))}
+                  onBusyChange={updateMediaBusy}
+                  onMediaAdded={id=>addedMedia.current.add(id)}
+                  onMediaRemoved={id=>removedMedia.current.add(id)}
                 />
               )}
 
@@ -2119,12 +2138,12 @@ export const PropertyWizard: React.FC = () => {
       {/* Bottom Sticky Action Footer */}
       <footer className="bg-white dark:bg-[#131E2C] border-t border-slate-200 dark:border-slate-800 px-4 lg:px-8 py-3 pb-safe shrink-0">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
-          {isQuick ? (
+          {mediaOnly ? (<><button type="button" onClick={handleClose} disabled={saving||mediaBusy} className="min-h-[48px] px-4 rounded-xl border border-slate-200 text-sm font-semibold disabled:opacity-40">Vazgeç</button><button type="button" disabled={saving||mediaBusy} onClick={()=>handleFinalSave('aktif')} className="flex-1 min-h-[48px] rounded-xl bg-[#167D70] text-white flex justify-center items-center gap-2 font-bold disabled:opacity-40"><Check className="w-5 h-5"/>{saving?"Kaydediliyor…":"Fotoğrafları Kaydet"}</button></>) : isQuick ? (
             <>
               <button
                 type="button"
                 onClick={() => handleFinalSave('taslak')}
-                disabled={saving}
+                disabled={saving||mediaBusy||quickPhotoBusy}
                 className="flex-1 min-h-[48px] rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-[#182230] dark:text-slate-200"
               >
                 Taslak Kaydet
@@ -2132,7 +2151,7 @@ export const PropertyWizard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleFinalSave('aktif')}
-                disabled={saving}
+                disabled={saving||mediaBusy||quickPhotoBusy}
                 className="flex-[1.4] min-h-[48px] rounded-xl bg-[#167D70] hover:bg-[#13695E] text-white text-sm font-semibold flex items-center justify-center gap-2"
               >
                 <Save className="w-4 h-4" />
@@ -2144,7 +2163,7 @@ export const PropertyWizard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setStep((s) => Math.max(1, s - 1))}
-                disabled={step === 1}
+                disabled={step === 1||saving||mediaBusy}
                 className="min-h-[48px] px-5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-[#182230] dark:text-slate-200 disabled:opacity-40 flex items-center gap-1.5"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -2155,6 +2174,7 @@ export const PropertyWizard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setStep((s) => Math.min(8, s + 1))}
+                  disabled={saving||mediaBusy}
                   className="min-h-[48px] px-7 rounded-xl bg-[#122B40] dark:bg-[#167D70] text-white text-sm font-semibold flex items-center gap-1.5"
                 >
                   <span>İleri</span>
@@ -2164,7 +2184,7 @@ export const PropertyWizard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleFinalSave('aktif')}
-                  disabled={saving}
+                  disabled={saving||mediaBusy||quickPhotoBusy}
                   className="min-h-[48px] px-7 rounded-xl bg-[#167D70] hover:bg-[#13695E] text-white text-sm font-semibold flex items-center gap-2"
                 >
                   <Check className="w-4 h-4" />

@@ -110,8 +110,8 @@ public final class MulkProCRMPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "MulkProCRMPlugin"
     public let jsName = "MulkProCRM"
     public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "request", returnType: CAPPluginReturnPromise)]
-    private let origin = "https://mulkpro.31-77-112-232.sslip.io"
-    private let host = "mulkpro.31-77-112-232.sslip.io"
+    private let origin = "https://mulkpro.keyubu.link"
+    private let host = "mulkpro.keyubu.link"
     private let route = #"^/api/cloud/(?:status|register|login|logout|invite|office/(?:members(?:/[a-f0-9-]{36})?|invites/[a-f0-9-]{36}|invite|join)|media/(?:missing|[a-f0-9]{64})|workspace(?:/version)?)$"#
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -183,8 +183,67 @@ public final class MulkProCRMPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+// Add-only Photos access; originals transferred one at a time, with no reads
+// from the user's photo library and no network transfer.
+import Photos
+import ImageIO
+import UniformTypeIdentifiers
+
+@objc(MulkProGalleryPlugin)
+public final class MulkProGalleryPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "MulkProGalleryPlugin"
+    public let jsName = "MulkProGallery"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "authorize", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "savePhoto", returnType: CAPPluginReturnPromise)
+    ]
+    private let maxBytes = 32 * 1024 * 1024
+    private func granted(_ status: PHAuthorizationStatus) -> Bool {
+        return status == .authorized || status == .limited
+    }
+    @objc public func authorize(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+            if status == .notDetermined {
+                PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
+                    call.resolve(["granted": self.granted(newStatus)])
+                }
+            } else {
+                call.resolve(["granted": self.granted(status)])
+            }
+        }
+    }
+    @objc public func savePhoto(_ call: CAPPluginCall) {
+        guard granted(PHPhotoLibrary.authorizationStatus(for: .addOnly)) else {
+            call.reject("Fotoğraflara ekleme izni gerekli."); return
+        }
+        guard let encoded = call.getString("dataBase64"),
+              encoded.utf8.count <= (maxBytes + 2) / 3 * 4,
+              let data = Data(base64Encoded: encoded),
+              !data.isEmpty, data.count <= maxBytes,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0,
+              let sourceType = CGImageSourceGetType(source),
+              let imageType = UTType(sourceType as String),
+              imageType.conforms(to: .image) else {
+            call.reject("Fotoğraf biçimi veya boyutu desteklenmiyor."); return
+        }
+        PHPhotoLibrary.shared().performChanges({
+            let request = PHAssetCreationRequest.forAsset()
+            let options = PHAssetResourceCreationOptions()
+            options.uniformTypeIdentifier = imageType.identifier
+            options.originalFilename = "MulkPro-" + UUID().uuidString + "." + (imageType.preferredFilenameExtension ?? "img")
+            request.addResource(with: .photo, data: data, options: options)
+        }) { success, error in
+            if success { call.resolve(["saved": true]) }
+            else { call.reject("Fotoğraf galeriye kaydedilemedi.", nil, error) }
+        }
+    }
+}
+
 final class MulkProBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(MulkProCRMPlugin())
+        bridge?.registerPluginInstance(MulkProGalleryPlugin())
     }
 }

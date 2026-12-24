@@ -6,7 +6,9 @@ TOKEN=os.environ['MULKPRO_SETUP_TOKEN'];PASS='qa-browser-password-123';OWNER='br
 PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=')
 def fill_registration(page,email,code):
     page.goto(URL)
-    if not page.get_by_label('Kurulum / davet kodu',exact=True).is_visible():page.get_by_role('button',name='Davet koduyla hesap oluştur').click()
+    token_field=page.get_by_label('Kurulum / davet kodu',exact=True);invite_button=page.get_by_role('button',name='Davet koduyla hesap oluştur')
+    token_field.or_(invite_button).first.wait_for(timeout=30000)
+    if not token_field.is_visible():invite_button.click()
     page.get_by_label('E-posta',exact=True).fill(email);page.get_by_label('Şifre',exact=True).fill(PASS);page.get_by_label('Kurulum / davet kodu',exact=True).fill(code)
     page.get_by_role('button',name='Hesap oluştur',exact=True).click()
 def cloud(page,shared=False):

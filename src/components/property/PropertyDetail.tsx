@@ -1,4 +1,5 @@
 import {shareFile} from '../../services/nativePlatform';
+import {canSaveToGallery,savePropertyPhotosToGallery} from '../../services/galleryService';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -9,6 +10,7 @@ import {
   FileDown,
   FolderArchive,
   Heart,
+  ImageDown,
   Lock,
   MessageCircle,
   Phone,
@@ -37,7 +39,7 @@ import {
 } from '../../constants/catalog';
 import { PropertyDocument, PropertyStatus } from '../../types/crm';
 import { MediaImage, MediaVideo } from '../common/MediaImage';
-import { getMediaAsset } from '../../db/indexedDb';
+import { getMediaAsset,deletePropertyPhotos,enqueueSync } from '../../db/indexedDb';
 import { findMatchesForProperty } from '../../services/matchingEngine';
 import {
   LISTING_STYLE_LABELS,
@@ -63,6 +65,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
     setActiveTab,
     openPropertyWizard,
     saveProperty,
+    refreshWorkspace,
     saveCustomer,
     softDeleteProperty,
     toggleFavoriteProperty,
@@ -75,6 +78,11 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
     'overview'
   );
   const [lightboxId, setLightboxId] = useState<string | null>(null);
+  const [photoSelection,setPhotoSelection]=useState(false);
+  const [selectedPhotos,setSelectedPhotos]=useState<string[]>([]);
+  const [photoAction,setPhotoAction]=useState<'download'|'delete'|'gallery'|null>(null);
+  const [galleryProgress,setGalleryProgress]=useState({finished:0,total:0});
+  const [confirmPhotoDelete,setConfirmPhotoDelete]=useState(false);
   const [listingStyle, setListingStyle] = useState<ListingStyle>('profesyonel');
   const [listingFormat, setListingFormat] = useState<
     'description' | 'coloredHtml' | 'whatsappText' | 'instagramCaption' | 'shortSocial'
@@ -99,6 +107,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
   useEffect(() => {
     setEditedCopy('');
     setSubTab('overview');
+    setPhotoSelection(false);setSelectedPhotos([]);setConfirmPhotoDelete(false);
   }, [propertyId]);
 
   if (!property || !generated) return null;
@@ -166,13 +175,42 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
     }
   };
 
-  const handleExportZip = async () => {
-    const count = await exportPropertyPhotosZip(property, shareOpts.photoQuality);
-    if (count === 0) {
-      showToast('Dışa aktarılacak fotoğraf bulunmuyor.', 'warning');
-    } else {
-      showToast(`${count} fotoğraf odalara göre klasörlenmiş ZIP olarak indirildi.`, 'success');
-    }
+  const photoIds=[...new Set(allPhotos.map(p=>p.mediaId))];
+  const validSelection=selectedPhotos.filter(id=>photoIds.includes(id));
+  const togglePhoto=(id:string)=>setSelectedPhotos(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id]);
+  const handleExportZip = async (ids?:readonly string[],quality:SharePrivacyOptions['photoQuality']=shareOpts.photoQuality) => {
+    if(photoAction)return;setPhotoAction('download');
+    try{
+      const count=await exportPropertyPhotosZip(property,quality,ids);
+      if(!count)showToast('Dışa aktarılacak fotoğraf bulunmuyor.','warning');
+      else showToast(`${count} fotoğraf odalara göre ZIP olarak hazırlandı.`,'success');
+    }catch(e){showToast(e instanceof Error?e.message:'Fotoğraflar indirilemedi veya işlem iptal edildi.','warning');}
+    finally{setPhotoAction(null);}
+  };
+  const handleSaveGallery=async(ids?:readonly string[])=>{
+    if(photoAction||!canSaveToGallery())return;
+    setPhotoAction('gallery');setGalleryProgress({finished:0,total:ids?.length??photoIds.length});
+    try{
+      const result=await savePropertyPhotosToGallery(property,ids,(finished,total)=>setGalleryProgress({finished,total}));
+      if(result.denied){showToast('Fotoğraflara ekleme izni verilmedi. Ayarlar > MülkPro > Fotoğraflar bölümünden izin verebilirsiniz.','warning');return;}
+      if(result.failed.length){
+        setPhotoSelection(true);setSelectedPhotos(result.failed);
+        showToast(`${result.saved.length} fotoğraf galeriye kaydedildi. ${result.failed.length} kaydedilemedi ve seçili kaldı; eşitlemeyi, dosya biçimini veya boyutunu kontrol edin.`,'warning');
+      }else if(result.saved.length){showToast(`${result.saved.length} fotoğraf telefon galerisine kaydedildi.`,'success');}
+      else showToast('Kaydedilecek fotoğraf bulunamadı.','warning');
+    }catch{showToast('Galeriye kaydetme başlatılamadı. Tekrar deneyin.','warning');}
+    finally{setPhotoAction(null);}
+  };
+  const handleDeleteSelected=async()=>{
+    if(photoAction||!validSelection.length)return;
+    setConfirmPhotoDelete(false);setPhotoAction('delete');
+    try{
+      const count=await deletePropertyPhotos(agency.id,property.id,validSelection);
+      if(count){await enqueueSync(agency.id,'properties',property.id,'upsert');await refreshWorkspace();showToast(`${count} fotoğraf portföyden silindi.`,'success');}
+      else showToast('Silinecek fotoğraf bulunamadı.','warning');
+      setSelectedPhotos([]);setPhotoSelection(false);setLightboxId(null);
+    }catch{showToast('Fotoğraflar silinemedi. Tekrar deneyin.','warning');}
+    finally{setPhotoAction(null);}
   };
 
   const handleExportPdf = async () => {
@@ -366,7 +404,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
                 <span>Paylaş / PDF</span>
               </button>
               <button
-                onClick={handleExportZip}
+                onClick={()=>handleExportZip()}
                 className="min-h-[42px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5"
               >
                 <FolderArchive className="w-4 h-4" />
@@ -568,11 +606,28 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
       {/* TAB 2: ROOM PHOTO & VIDEO GALLERY */}
       {subTab === 'photos' && (
         <div className="space-y-4">
+          <div className="bg-white dark:bg-[#131E2C] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-bold">Portföy fotoğrafları</p><p className="text-xs text-slate-500">{photoIds.length} fotoğraf{photoSelection?` · ${validSelection.length} seçili`:''}</p></div>
+              <button disabled={!!photoAction} type="button" onClick={()=>openPropertyWizard({mode:'detailed',editPropertyId:property.id,initialStep:5})} className="min-h-[42px] px-3 rounded-xl bg-[#167D70] text-white text-xs font-semibold">Fotoğraf Ekle</button>
+            </div>
+            {photoIds.length>0&&<div className="flex flex-wrap gap-2">
+              {canSaveToGallery()&&<button type="button" disabled={!!photoAction||(photoSelection&&!validSelection.length)} onClick={()=>handleSaveGallery(photoSelection?validSelection:undefined)} className="w-full min-h-[46px] px-3 rounded-xl bg-[#167D70] text-white text-sm font-bold flex justify-center items-center gap-2 disabled:opacity-50"><ImageDown className="w-5 h-5"/>{photoAction==='gallery'?`Galeriye kaydediliyor… ${galleryProgress.finished}/${galleryProgress.total}`:photoSelection?`Seçilenleri Galeriye Kaydet (${validSelection.length})`:'Tümünü Galeriye Kaydet'}</button>}
+              {!photoSelection?<><button disabled={!!photoAction} onClick={()=>handleExportZip(undefined,'original')} className="min-h-[42px] px-3 rounded-xl bg-[#122B40] text-white text-xs font-semibold flex items-center gap-1.5"><Download className="w-4 h-4"/>{photoAction==='download'?'Hazırlanıyor…':'Tümünü İndir (ZIP)'}</button><button onClick={()=>setPhotoSelection(true)} disabled={!!photoAction} className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">Fotoğraf Seç</button></>:
+              <><button disabled={!!photoAction} onClick={()=>setSelectedPhotos(validSelection.length===photoIds.length?[]:photoIds)} className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">{validSelection.length===photoIds.length?'Seçimi Kaldır':'Tümünü Seç'}</button>
+                <button disabled={!!photoAction||!validSelection.length} onClick={()=>handleExportZip(validSelection,'original')} className="min-h-[42px] px-3 rounded-xl bg-[#122B40] text-white text-xs font-semibold disabled:opacity-40">Seçilenleri İndir ({validSelection.length})</button>
+                <button disabled={!!photoAction||!validSelection.length} onClick={()=>setConfirmPhotoDelete(true)} className="min-h-[42px] px-3 rounded-xl bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300 text-xs font-semibold disabled:opacity-40 flex gap-1 items-center"><Trash2 className="w-4 h-4"/> Sil ({validSelection.length})</button>
+                <button disabled={!!photoAction} onClick={()=>{setPhotoSelection(false);setSelectedPhotos([]);}} className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">Vazgeç</button></>}
+            </div>}
+          </div>
+          {confirmPhotoDelete&&<div role="alertdialog" aria-modal="true" aria-label="Seçilen fotoğrafları sil" className="fixed inset-0 z-[90] bg-black/60 flex items-center justify-center p-4"><div className="bg-white dark:bg-[#131E2C] rounded-2xl p-5 w-full max-w-sm space-y-4">
+            <h3 className="font-bold text-lg">{validSelection.length} fotoğraf silinsin mi?</h3><p className="text-sm text-slate-500">Yalnızca seçilen fotoğraflar bu portföyden kaldırılır. Kapak fotoğrafı gerekirse otomatik değiştirilir. Video ve belgeler korunur.</p>
+            <div className="flex gap-2"><button onClick={()=>setConfirmPhotoDelete(false)} className="flex-1 min-h-[44px] rounded-xl border border-slate-200">Vazgeç</button><button onClick={handleDeleteSelected} className="flex-1 min-h-[44px] bg-red-600 text-white rounded-xl font-bold">Fotoğrafları Sil</button></div>
+          </div></div>}
           {allPhotos.length === 0 && property.videoMediaIds.length === 0 ? (
             <div className="bg-white dark:bg-[#131E2C] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center">
               <p className="text-sm font-semibold">Bu portföy için henüz fotoğraf veya video yüklenmemiş.</p>
               <button
-                onClick={() => openPropertyWizard({ mode: 'detailed', editPropertyId: property.id })}
+                onClick={() => openPropertyWizard({ mode: 'detailed', editPropertyId: property.id, initialStep:5 })}
                 className="mt-3 min-h-[42px] px-4 rounded-xl bg-[#122B40] text-white text-xs font-semibold"
               >
                 Fotoğraf / Video Ekle
@@ -594,10 +649,14 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
                       {room.mediaIds.map((mId) => (
                         <button
                           key={mId}
-                          onClick={() => setLightboxId(mId)}
-                          className="aspect-[4/3] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-900"
+                          aria-label={photoSelection?`${room.name} fotoğrafı ${validSelection.includes(mId)?'seçimini kaldır':'seç'}`:`${room.name} fotoğrafını aç`}
+                          aria-pressed={photoSelection?validSelection.includes(mId):undefined}
+                          disabled={!!photoAction}
+                          onClick={() => photoSelection?togglePhoto(mId):setLightboxId(mId)}
+                          className={`relative aspect-[4/3] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-900 ${photoSelection&&validSelection.includes(mId)?'ring-4 ring-[#167D70]':''}`}
                         >
                           <MediaImage mediaId={mId} alt={room.name} />
+                          {photoSelection&&<span className={`absolute top-2 right-2 w-7 h-7 rounded-full border-2 border-white flex items-center justify-center ${validSelection.includes(mId)?'bg-[#167D70] text-white':'bg-black/25'}`}>{validSelection.includes(mId)&&<Check className="w-4 h-4"/>}</span>}
                         </button>
                       ))}
                     </div>
@@ -1038,10 +1097,18 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
         >
           <button
             onClick={() => setLightboxId(null)}
-            className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 text-white flex items-center justify-center"
+            className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 w-11 h-11 rounded-full bg-white/15 text-white flex items-center justify-center"
           >
             <X className="w-6 h-6" />
           </button>
+          {photoIds.includes(lightboxId)&&<button type="button" disabled={!!photoAction} onClick={async e=>{
+            e.stopPropagation();const id=lightboxId;
+            if(canSaveToGallery()){setLightboxId(null);void handleSaveGallery([id]);return;}
+            if(photoAction)return;setPhotoAction('download');
+            try{const a=await getMediaAsset(id);if(!a||a.kind!=='photo'||a.propertyId!==property.id||a.agencyId!==agency.id)throw Error('Fotoğraf bulunamadı.');
+              await shareFile(a.originalBlob,a.fileName);showToast('Fotoğraf indirildi.','success');}
+            catch{showToast('Fotoğraf indirilemedi. Eşitlemeyi kontrol edin.','warning');}finally{setPhotoAction(null);}
+          }} className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 min-h-[48px] px-5 rounded-xl bg-[#167D70] text-white font-bold flex items-center gap-2 whitespace-nowrap z-10 disabled:opacity-50"><ImageDown className="w-5 h-5"/>{canSaveToGallery()?'Galeriye Kaydet':'Fotoğrafı İndir'}</button>}
           <MediaImage
             mediaId={lightboxId}
             preferOriginal

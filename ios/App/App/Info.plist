@@ -49,6 +49,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Portföy için kendi çektiğiniz emlak fotoğraflarını kaydetmek amacıyla kamerayı kullanır.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Seçtiğiniz portföy fotoğraflarını iPhone Fotoğraflar arşivine kaydetmek için izin ister.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Seçtiğiniz emlak fotoğraf ve belgelerini portföy kaydına eklemek amacıyla fotoğraf arşivine erişir.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

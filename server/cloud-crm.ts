@@ -44,6 +44,14 @@ export function installCloudCRM(app:express.Express,dataDir:string){
   const origin=new URL(process.env.MULKPRO_ORIGIN||'');
   const secure=origin.protocol==='https:';
   if(!secure&&!(process.env.MULKPRO_TEST_HTTP==='1'&&['127.0.0.1','localhost'].includes(origin.hostname)))throw Error('MülkPro cloud requires HTTPS origin');
+  // Permit explicitly configured HTTPS aliases so previously installed iOS
+  // builds remain usable when the browser moves to a new hostname.
+  const allowedOrigins=new Set([origin.origin]);
+  for(const raw of (process.env.MULKPRO_ORIGIN_ALIASES||'').split(',').map(s=>s.trim()).filter(Boolean)){
+    const alias=new URL(raw);
+    if(alias.protocol!=='https:'||alias.origin!==raw||alias.username||alias.password)throw Error('MülkPro origin aliases must be exact HTTPS origins');
+    allowedOrigins.add(alias.origin);
+  }
   const cookieName=secure?'__Host-mulkpro_session':'mulkpro_test_session';
   app.use((_req,res,next)=>{
     res.set('X-Content-Type-Options','nosniff');
@@ -79,7 +87,7 @@ export function installCloudCRM(app:express.Express,dataDir:string){
   const router=express.Router();
   router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
   function sameOrigin(req:Request,res:Response,next:NextFunction){
-    if(!['GET','HEAD'].includes(req.method)&&req.get('origin')!==origin.origin)return void makeError(res,403,'İstek kaynağı geçersiz.');
+    if(!['GET','HEAD'].includes(req.method)&&!allowedOrigins.has(req.get('origin')||''))return void makeError(res,403,'İstek kaynağı geçersiz.');
     next();
   }
   router.use(sameOrigin);

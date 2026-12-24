@@ -54,3 +54,27 @@ npm ci, npm run lint, npm test, npm run build ve npx cap sync ios kaynak adayın
 codemagic.yaml yalnızca manuel TestFlight yüklemesi için hazırlanmıştır; 30 dk üst süresi, party-box Apple entegrasyonu, App Store dağıtım profili gerekir. Apple dış test/inceleme/yayın gönderimi otomatik değildir. İlk build numarası 1; sonraki derlemelerde artırılmalıdır.
 
 TestFlight sonrası halka açık App Store yayını öncesi gerçek veri toplama açıklamaları, destek/gizlilik politikası ve uygulama içinden hesap silme akışı tamamlanıp doğrulanmalıdır. Sunucu e-posta, hesap/üye kimliği ve kullanıcının yüklediği CRM verisi/medyayı sakladığından 'veri toplanmıyor' beyanı uygun değildir. Şifreli HTTPS ve cihaz Keychain'i kullanılır; özel şifreleme algoritması yazılmamıştır. Apple ihracat uygunluğu ayrıca doğru biçimde beyan edilmelidir.
+
+## Fotoğraf yönetimi (Build 2 adayı)
+
+- Hızlı ve detaylı portföy girişlerinde seri kamera: kamera yalnızca kullanıcı düğmeye bastığında açılır; çekim başına tek fotoğraf ve özgün çekim karesi kaydedilir; Bitir veya çıkış yayın akışını durdurur. Kamera izni/desteği yoksa mevcut tekli yerel kamera seçicisi ve galeri kullanılabilir.
+- Portföy > Fotoğraflar: bütün orijinalleri oda klasörleriyle ZIP olarak indir, seçilen fotoğrafları indir veya onay ekranından sil. Silme kaydı ve fotoğraf verisi IndexedDB'de tek işlemde güncellenir; başka portföyün medyası, video ve belgeler silinmez. Kapak otomatik değiştirilir.
+- ZIP dosyaları gerçek dosya türünü korur. 200 MiB üzerinde mobil bellek güvenliği için daha küçük seçim gerekir, eksik fotoğrafla sessizce ZIP oluşturulmaz. iOS paylaşım sayfasında Dosyalar'a kaydetme seçeneği vardır.
+- `tests/photos.test.ts` ve `tests/photo_mobile.py`: sentetik kamera ile aynı akışta seri çekim, ZIP, seçili silme ve iptal, kapak değişimi, yeniden açma ve hızlı kayıt senaryoları. Gerçek iPhone kamera izinleri henüz fiziksel cihazda doğrulanmadı; yeni ücretli derleme yapılmadı.
+
+### Portföy fotoğraflarını iPhone galerisine kaydetme
+Fotoğraflar sekmesindeki **Tümünü Galeriye Kaydet** (veya seçim modunda **Seçilenleri Galeriye Kaydet**) yalnızca yerel iOS uygulamasında görünür. iOS Photos ekleme izni kullanıcı işlemi sırasında istenir. Ana fotoğraf dosyaları, sıkıştırılmadan tek tek Photos'a iletilir; galeri okunmaz ve sunucuya yeni bir aktarım yapılmaz. Her görselin kaydedildiği sistem yanıtıyla doğrulanır. Eksik, 32 MB üstü, uygunsuz formatlı veya başarısız fotoğraflar seçili kalır. ZIP ile orijinal dosyaları indirme seçeneği hem web'de hem iOS'ta korunur. CRM'deki fotoğrafları silmek telefon galerisine kaydedilmiş bağımsız kopyaları silmez. Fiziksel iPhone'da izin, HEIC/JPEG/PNG ve galeride görünme testi TestFlight sonrasında yapılmalıdır.
+
+### Kolay fotoğraf düzenleme ve güvenli iptal
+Portföy > Fotoğraflar > Fotoğraf Ekle tek amaçlı bir editör açar; fiyat, mülk sahibi ve diğer adımlar görünmez. Çekim düğmeleri en üsttedir, alan değiştirme ve fotoğraf yönetimi aşağıda kalır. Kaydetme / vazgeçme düğmeleri sabit alt eylem alanındadır. Fotoğraf veya video işlenirken çıkış, adım değiştirme ve kaydetme engellenir. Editördeki kaldırma işlemi yalnızca taslak referansını değiştirir; iptal mevcut fotoğrafları korur ve referanssız yeni çekimleri temizler. Fotoğraf düzenlemesi kaydedilirken aynı portföyün güncel diğer alanları korunur, başka cihazdan değişmiş fotoğraf listesi üzerine yazılmaz. Eşitleme kuyruğu portföy ile aynı IndexedDB işleminde güncellenir. Kayıt sonrası yalnızca hiçbir kayıt veya taslakta kullanılmayan ilgili fotoğraf/video dosyaları temizlenir.
+Yerel kullanımın bağlantı kesilince tekrar açılması artık tarayıcının bazen yanlış raporladığı navigator.onLine değerine bağlı değildir; yalnızca daha önce sunucu tarafından yerel mod olduğu doğrulanmış ve önbellekte bir bulut hesabı bulunmayan bağımsız yerel kasa otomatik açılır. Ofis üyelerinin çevrimiçi yetki doğrulaması aynen korunur.
+
+### Yeni MülkPro alan adı
+Web ve sonraki iOS sürümü için hedef: https://mulkpro.keyubu.link.
+Üretimde `MULKPRO_ORIGIN=https://mulkpro.keyubu.link` ve eski TestFlight
+kurulumları için `MULKPRO_ORIGIN_ALIASES=https://mulkpro.31-77-112-232.sslip.io`.
+Her iki HTTPS adresi de aynı mevcut Docker hizmetine ve aynı kalıcı veritabanına
+yönlendirilmelidir; mevcut iOS istemcisi yönlendirmeleri kabul etmediğinden eski
+adresi yönlendirmeyin veya kapatmayın. Tarayıcı yerel verileri alan adına
+özeldir; taşınmadan önce eşitleme/yedekleme yapılmalı, yeni adreste yeniden
+giriş yapılmalıdır. Bu güncelleme TestFlight derlemesini başlatmaz.

@@ -16,8 +16,9 @@ import {
 } from 'lucide-react';
 import { PhotoRoomGroup, PropertyCategory } from '../../types/crm';
 import { generateId } from '../../constants/catalog';
-import { deleteMediaAsset, saveMediaAsset } from '../../db/indexedDb';
+import { saveMediaAsset } from '../../db/indexedDb';
 import { MediaImage, MediaVideo } from '../common/MediaImage';
+import { ContinuousCamera } from './ContinuousCamera';
 
 interface PhotoStudioStepProps {
   agencyId: string;
@@ -29,6 +30,9 @@ interface PhotoStudioStepProps {
   onChangeRooms: (rooms: PhotoRoomGroup[]) => void;
   onChangeCover: (mediaId?: string) => void;
   onChangeVideos: (videoIds: string[]) => void;
+  onBusyChange: (busy:boolean)=>void;
+  onMediaAdded: (id:string)=>void;
+  onMediaRemoved: (id:string)=>void;
 }
 
 export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
@@ -41,6 +45,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
   onChangeRooms,
   onChangeCover,
   onChangeVideos,
+  onBusyChange,onMediaAdded,onMediaRemoved,
 }) => {
   const [activeRoomId, setActiveRoomId] = useState<string>(photoRooms[0]?.id || '');
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
@@ -51,6 +56,11 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
   const [movingMedia, setMovingMedia] = useState<{ mediaId: string; fromRoomId: string } | null>(null);
   const [lightboxMediaId, setLightboxMediaId] = useState<string | null>(null);
 
+  const [cameraRoomId,setCameraRoomId]=useState<string|null>(null);
+  const [photoError,setPhotoError]=useState('');
+  const processing=useRef(false);
+  const roomRef=useRef(photoRooms);roomRef.current=photoRooms;
+  const coverRef=useRef(coverMediaId);coverRef.current=coverMediaId;
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -59,75 +69,54 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
   const totalPhotos = photoRooms.reduce((sum, r) => sum + r.mediaIds.length, 0);
   const missingRequiredRooms = photoRooms.filter((r) => r.required && r.mediaIds.length === 0);
 
-  const handlePhotoFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !activeRoom) return;
-    const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
-    if (list.length === 0) return;
-
-    setUploadProgress({ done: 0, total: list.length });
-    const addedIds: string[] = [];
-
-    for (let i = 0; i < list.length; i++) {
-      const asset = await saveMediaAsset({
-        agencyId,
-        propertyId,
-        kind: 'photo',
-        file: list[i],
-        fileName: list[i].name || `foto_${Date.now()}_${i}.jpg`,
-        mimeType: list[i].type,
-      });
-      addedIds.push(asset.id);
-      setUploadProgress({ done: i + 1, total: list.length });
-    }
-
-    const updatedRooms = photoRooms.map((r) =>
-      r.id === activeRoom.id ? { ...r, mediaIds: [...r.mediaIds, ...addedIds] } : r
-    );
-    onChangeRooms(updatedRooms);
-    if (!coverMediaId && addedIds[0]) {
-      onChangeCover(addedIds[0]);
-    }
-    setUploadProgress(null);
+  const addPhotoFiles = async (files: File[],roomId:string) => {
+    const list=files.filter(f=>f.type.startsWith('image/'));if(!list.length||processing.current)return;
+    processing.current=true;onBusyChange(true);
+    setPhotoError('');setUploadProgress({done:0,total:list.length});
+    try{
+      for(let i=0;i<list.length;i++){
+        if(!roomRef.current.some(r=>r.id===roomId))throw Error('Çekim alanı bulunamadı.');
+        const file=list[i],asset=await saveMediaAsset({agencyId,propertyId,kind:'photo',file,fileName:file.name||`foto_${Date.now()}_${i}.jpg`,mimeType:file.type});
+        onMediaAdded(asset.id);
+        const updated=roomRef.current.map(r=>r.id===roomId?{...r,mediaIds:[...r.mediaIds,asset.id]}:r);
+        roomRef.current=updated;onChangeRooms(updated);
+        if(!coverRef.current){coverRef.current=asset.id;onChangeCover(asset.id);}
+        setUploadProgress({done:i+1,total:list.length});
+      }
+    }catch(e){setPhotoError('Bazı fotoğraflar kaydedilemedi. Kaydedilenler korundu. Tekrar deneyin.');throw e;}
+    finally{processing.current=false;onBusyChange(false);setUploadProgress(null);}
+  };
+  const handlePhotoFiles=(files:FileList|null)=>{
+    if(!activeRoom||!files?.length)return;
+    void addPhotoFiles(Array.from(files),activeRoom.id).catch(()=>{});
   };
 
   const handleVideoFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const list = Array.from(files).filter((f) => f.type.startsWith('video/'));
-    if (list.length === 0) return;
-
-    setUploadProgress({ done: 0, total: list.length });
-    const newIds: string[] = [];
-    for (let i = 0; i < list.length; i++) {
-      const asset = await saveMediaAsset({
-        agencyId,
-        propertyId,
-        kind: 'video',
-        file: list[i],
-        fileName: list[i].name || `video_${Date.now()}.mp4`,
-        mimeType: list[i].type,
-      });
-      newIds.push(asset.id);
-      setUploadProgress({ done: i + 1, total: list.length });
-    }
-    onChangeVideos([...videoMediaIds, ...newIds]);
-    setUploadProgress(null);
+    if (!files?.length||processing.current) return;
+    const list=Array.from(files).filter(f=>f.type.startsWith('video/'));
+    if(!list.length)return;
+    processing.current=true;onBusyChange(true);setUploadProgress({done:0,total:list.length});setPhotoError('');
+    const newIds=[...videoMediaIds];
+    try{
+      for(let i=0;i<list.length;i++){
+        const file=list[i],asset=await saveMediaAsset({agencyId,propertyId,kind:'video',file,fileName:file.name||`video_${Date.now()}.mp4`,mimeType:file.type});
+        onMediaAdded(asset.id);newIds.push(asset.id);onChangeVideos([...newIds]);setUploadProgress({done:i+1,total:list.length});
+      }
+    }catch{setPhotoError('Video kaydedilemedi. Önceki kayıtlar korunuyor.');}
+    finally{processing.current=false;onBusyChange(false);setUploadProgress(null);}
   };
 
-  const handleDeletePhoto = async (roomId: string, mediaId: string) => {
-    await deleteMediaAsset(mediaId);
-    const updated = photoRooms.map((r) =>
-      r.id === roomId ? { ...r, mediaIds: r.mediaIds.filter((id) => id !== mediaId) } : r
-    );
-    onChangeRooms(updated);
-    if (coverMediaId === mediaId) {
-      const firstRemaining = updated.flatMap((r) => r.mediaIds)[0];
-      onChangeCover(firstRemaining);
-    }
+  // Only change the editor's references. Original files remain until Save;
+  // cancelling an edit can never delete the existing portfolio's photos.
+  const handleDeletePhoto = (roomId:string,mediaId:string)=>{
+    if(processing.current)return;
+    const updated=photoRooms.map(r=>r.id===roomId?{...r,mediaIds:r.mediaIds.filter(id=>id!==mediaId)}:r);
+    onMediaRemoved(mediaId);onChangeRooms(updated);
+    if(coverMediaId===mediaId&&!updated.some(r=>r.mediaIds.includes(mediaId)))onChangeCover(updated.flatMap(r=>r.mediaIds)[0]);
   };
-
-  const handleDeleteVideo = async (mediaId: string) => {
-    await deleteMediaAsset(mediaId);
-    onChangeVideos(videoMediaIds.filter((id) => id !== mediaId));
+  const handleDeleteVideo=(mediaId:string)=>{
+    if(processing.current)return;
+    onMediaRemoved(mediaId);onChangeVideos(videoMediaIds.filter(id=>id!==mediaId));
   };
 
   const handleReorderPhoto = (roomId: string, index: number, delta: -1 | 1) => {
@@ -173,8 +162,12 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
   };
 
   const handleDeleteRoom = (roomId: string) => {
-    if (photoRooms.length <= 1) return;
+    if (photoRooms.length <= 1||processing.current) return;
+    const room=photoRooms.find(r=>r.id===roomId);
+    if(room?.mediaIds.length&&!window.confirm(`${room.name} alanı ve ${room.mediaIds.length} fotoğrafı kayıttan çıkarılsın mı? Kaydetmeden önce vazgeçebilirsiniz.`))return;
+    room?.mediaIds.forEach(onMediaRemoved);
     const next = photoRooms.filter((r) => r.id !== roomId);
+    if(coverMediaId&&!next.some(r=>r.mediaIds.includes(coverMediaId)))onChangeCover(next.flatMap(r=>r.mediaIds)[0]);
     onChangeRooms(next);
     if (activeRoomId === roomId) {
       setActiveRoomId(next[0].id);
@@ -203,6 +196,8 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
 
   return (
     <div className="space-y-5">
+      {cameraRoomId&&<ContinuousCamera title={photoRooms.find(r=>r.id===cameraRoomId)?.name||'Portföy fotoğrafı'} onShot={file=>addPhotoFiles([file],cameraRoomId)} onClose={()=>setCameraRoomId(null)} onFallback={()=>{setCameraRoomId(null);cameraInputRef.current?.click();}}/>}
+      {photoError&&<p role="alert" className="text-sm text-red-600">{photoError}</p>}
       {/* Progress & Missing checklist banner */}
       <div className="bg-slate-50 dark:bg-slate-900/70 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -219,7 +214,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
           </p>
         </div>
         <span className="text-xs text-[#167D70] dark:text-teal-400 font-medium">
-          Orijinal kalite korunur
+          Orijinal dosyalar saklanır
         </span>
       </div>
 
@@ -227,7 +222,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
       {uploadProgress && (
         <div className="p-3.5 rounded-xl bg-[#122B40] text-white flex items-center justify-between text-xs font-medium">
           <span>
-            Medya optimize ediliyor ve yerel kasaya kaydediliyor ({uploadProgress.done} /{' '}
+            Fotoğraflar / videolar kaydediliyor ({uploadProgress.done} /{' '}
             {uploadProgress.total})...
           </span>
           <span className="font-mono-num">
@@ -236,6 +231,72 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
         </div>
       )}
 
+      {activeRoom&&<div className="rounded-2xl border border-teal-200 dark:border-teal-900 bg-white dark:bg-[#131E2C] p-3.5 space-y-3">
+        <div><p className="text-[11px] uppercase tracking-wider font-semibold text-[#167D70]">Çekim alanı</p><p className="font-bold text-base">{activeRoom.name} <span className="text-xs font-medium text-slate-500">· {activeRoom.mediaIds.length} fotoğraf</span></p><p className="text-xs text-slate-500 mt-1">Aşağıdan alanı seç, kamerayı aç ve istediğin kadar fotoğraf çek.</p></div>
+            {/* Main capture controls */}
+            <div className="flex flex-wrap gap-2 w-full">
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  handlePhotoFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  handlePhotoFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={videoInputRef}
+                type="file"
+                accept="video/*"
+                className="hidden"
+                onChange={(e) => {
+                  handleVideoFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+
+              <button
+                type="button"
+                onClick={() => setCameraRoomId(activeRoom.id)}
+                disabled={!!uploadProgress}
+                className="flex-1 min-h-[52px] px-3 rounded-xl bg-[#167D70] text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
+              >
+                <Camera className="w-4 h-4" />
+                <span>Seri Fotoğraf Çek</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => galleryInputRef.current?.click()}
+                disabled={!!uploadProgress}
+                className="flex-1 min-h-[52px] px-3 rounded-xl bg-[#122B40] text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
+              >
+                <ImagePlus className="w-4 h-4" />
+                <span>Galeriden Toplu Seç</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => videoInputRef.current?.click()}
+                disabled={!!uploadProgress}
+                className="min-h-[44px] w-full px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#182230] dark:text-slate-200 flex items-center justify-center gap-2 disabled:opacity-40"
+              >
+                <Video className="w-4 h-4" />
+                <span>Video Ekle</span>
+              </button>
+            </div>
+      </div>}
       {/* Room Checklist Groups (Duplex supports Alt Kat / Üst Kat grouping) */}
       <div className="space-y-3">
         {floorSections.map((section) => {
@@ -257,6 +318,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
                     <button
                       key={room.id}
                       type="button"
+                      disabled={!!uploadProgress}
                       onClick={() => setActiveRoomId(room.id)}
                       className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
                         selected
@@ -299,6 +361,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
           )}
           <button
             type="button"
+            disabled={!!uploadProgress}
             onClick={handleAddRoom}
             className="min-h-[42px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-[#122B40] dark:text-white flex items-center gap-1"
           >
@@ -348,6 +411,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
                 {photoRooms.length > 1 && (
                   <button
                     type="button"
+                    disabled={!!uploadProgress}
                     onClick={() => handleDeleteRoom(activeRoom.id)}
                     aria-label="Alanı sil"
                     className="p-1.5 text-slate-400 hover:text-[#DC2626]"
@@ -358,66 +422,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
               </div>
             )}
 
-            {/* Camera / Gallery / Video buttons */}
-            <div className="flex flex-wrap gap-2">
-              <input
-                ref={cameraInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => {
-                  handlePhotoFiles(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-              <input
-                ref={galleryInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  handlePhotoFiles(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-              <input
-                ref={videoInputRef}
-                type="file"
-                accept="video/*"
-                className="hidden"
-                onChange={(e) => {
-                  handleVideoFiles(e.target.files);
-                  e.target.value = '';
-                }}
-              />
 
-              <button
-                type="button"
-                onClick={() => cameraInputRef.current?.click()}
-                className="min-h-[42px] px-3.5 rounded-xl bg-[#167D70] text-white text-xs font-semibold flex items-center gap-1.5"
-              >
-                <Camera className="w-4 h-4" />
-                <span>Kamera ile Çek</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => galleryInputRef.current?.click()}
-                className="min-h-[42px] px-3.5 rounded-xl bg-[#122B40] text-white text-xs font-semibold flex items-center gap-1.5"
-              >
-                <ImagePlus className="w-4 h-4" />
-                <span>Galeriden Toplu Seç</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => videoInputRef.current?.click()}
-                className="min-h-[42px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#182230] dark:text-slate-200 flex items-center gap-1.5"
-              >
-                <Video className="w-4 h-4" />
-                <span>Video Ekle</span>
-              </button>
-            </div>
           </div>
 
           {activeRoom.mediaIds.length === 0 ? (
@@ -465,7 +470,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
                         <button
                           type="button"
                           onClick={() => handleReorderPhoto(activeRoom.id, idx, -1)}
-                          disabled={idx === 0}
+                          disabled={!!uploadProgress||idx === 0}
                           className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
                           title="Sola Taşı"
                         >
@@ -474,7 +479,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
                         <button
                           type="button"
                           onClick={() => handleReorderPhoto(activeRoom.id, idx, 1)}
-                          disabled={idx === activeRoom.mediaIds.length - 1}
+                          disabled={!!uploadProgress||idx === activeRoom.mediaIds.length - 1}
                           className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
                           title="Sağa Taşı"
                         >
@@ -485,6 +490,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
                       <div className="flex items-center gap-0.5">
                         <button
                           type="button"
+                          disabled={!!uploadProgress}
                           onClick={() => onChangeCover(mId)}
                           className={`p-1.5 rounded-md ${
                             isCover ? 'text-[#F59E0B]' : 'text-slate-400 hover:text-[#F59E0B]'
@@ -495,6 +501,7 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
                         </button>
                         <button
                           type="button"
+                          disabled={!!uploadProgress}
                           onClick={() => setMovingMedia({ mediaId: mId, fromRoomId: activeRoom.id })}
                           className="p-1.5 rounded-md text-slate-400 hover:text-[#122B40] dark:hover:text-white"
                           title="Başka Odaya Taşı"
@@ -504,7 +511,9 @@ export const PhotoStudioStep: React.FC<PhotoStudioStepProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeletePhoto(activeRoom.id, mId)}
-                          className="p-1.5 rounded-md text-slate-400 hover:text-[#DC2626]"
+                          disabled={!!uploadProgress}
+                          aria-label="Fotoğrafı kaldır"
+                          className="p-2 rounded-md text-slate-400 hover:text-[#DC2626] disabled:opacity-40"
                           title="Sil"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

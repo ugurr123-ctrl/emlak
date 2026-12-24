@@ -245,17 +245,93 @@ export async function getMediaAsset(id: string): Promise<MediaAssetRecord | unde
 const thumbUrlCache: Record<string, string> = {};
 const fullUrlCache: Record<string, string> = {};
 
+function revokeMediaUrls(id:string){
+  if(thumbUrlCache[id]){URL.revokeObjectURL(thumbUrlCache[id]);delete thumbUrlCache[id];}
+  if(fullUrlCache[id]){URL.revokeObjectURL(fullUrlCache[id]);delete fullUrlCache[id];}
+}
+
 export async function deleteMediaAsset(id: string): Promise<void> {
   const db = await getDb();
   await db.delete('mediaBlobs', id);
-  if (thumbUrlCache[id]) {
-    URL.revokeObjectURL(thumbUrlCache[id]);
-    delete thumbUrlCache[id];
+  revokeMediaUrls(id);
+}
+
+/** Only remove selected photo references belonging to this exact portfolio.
+ * Property and original media changes commit in one IndexedDB transaction.
+ */
+export async function deletePropertyPhotos(agencyId:string,propertyId:string,selectedIds:readonly string[]):Promise<number>{
+  const db=await getDb(), tx=db.transaction(['properties','mediaBlobs'],'readwrite');
+  const properties=tx.objectStore('properties'),media=tx.objectStore('mediaBlobs');
+  const property=await properties.get(propertyId);
+  if(!property||property.agencyId!==agencyId||property.deletedAt){await tx.done;return 0;}
+  const ids=new Set(property.photoRooms.flatMap(r=>r.mediaIds).filter(id=>selectedIds.includes(id)));
+  const removed=new Set<string>();
+  for(const id of ids){
+    const asset=await media.get(id);
+    // Never delete another portfolio's asset, a video, document, logo or avatar.
+    if(asset&&(asset.agencyId!==agencyId||asset.propertyId!==propertyId||asset.kind!=='photo'))continue;
+    if(property.videoMediaIds?.includes(id)||property.deed?.documents?.some(d=>d.mediaId===id))continue;
+    if(asset)await media.delete(id);
+    removed.add(id);
   }
-  if (fullUrlCache[id]) {
-    URL.revokeObjectURL(fullUrlCache[id]);
-    delete fullUrlCache[id];
+  if(removed.size){
+    const photoRooms=property.photoRooms.map(r=>({...r,mediaIds:r.mediaIds.filter(id=>!removed.has(id))}));
+    const remaining=photoRooms.flatMap(r=>r.mediaIds);
+    const coverMediaId=property.coverMediaId&&remaining.includes(property.coverMediaId)?property.coverMediaId:remaining[0];
+    await properties.put({...property,photoRooms,coverMediaId,updatedAt:new Date().toISOString()});
   }
+  await tx.done;
+  removed.forEach(revokeMediaUrls);
+  return removed.size;
+}
+
+type MediaEdit = Pick<PropertyRecord,'photoRooms'|'coverMediaId'|'videoMediaIds'>;
+export function propertyMediaIds(p:Partial<PropertyRecord>|undefined):string[]{
+  if(!p)return [];
+  return [...new Set([...(p.photoRooms||[]).flatMap(r=>r.mediaIds),...(p.videoMediaIds||[]),...(p.coverMediaId?[p.coverMediaId]:[]),...(p.deed?.documents||[]).map(d=>d.mediaId)])];
+}
+const mediaSignature=(m:MediaEdit)=>JSON.stringify([m.photoRooms,m.coverMediaId||null,m.videoMediaIds]);
+/** Commit a photo-only edit without replacing price, owner or other concurrent edits. */
+export async function commitPropertyMediaEdit(agencyId:string,id:string,before:MediaEdit,after:MediaEdit):Promise<void>{
+  const db=await getDb(),tx=db.transaction(['properties','mediaBlobs','syncQueue'],'readwrite');
+  const ps=tx.objectStore('properties'),ms=tx.objectStore('mediaBlobs');
+  const current=await ps.get(id);
+  const fail=(message:string):never=>{tx.abort();void tx.done.catch(()=>{});throw Error(message);};
+  if(!current||current.agencyId!==agencyId||current.deletedAt)return fail('Portföy artık mevcut değil.');
+  if(mediaSignature(current)!==mediaSignature(before))return fail('Fotoğraflar başka bir cihazda değişti. Ekranı yeniden açıp güncel fotoğrafları kontrol edin.');
+  const oldPhotos=new Set(before.photoRooms.flatMap(r=>r.mediaIds)),oldVideos=new Set(before.videoMediaIds);
+  const newPhotos=[...new Set(after.photoRooms.flatMap(r=>r.mediaIds))],newVideos=[...new Set(after.videoMediaIds)];
+  if(newPhotos.some(id=>newVideos.includes(id)))return fail('Fotoğraf ve video kayıtları çakışıyor.');
+  for(const [ids,old,kind] of [[newPhotos,oldPhotos,'photo'],[newVideos,oldVideos,'video']] as const){
+    for(const mid of ids){
+      const asset=await ms.get(mid);
+      if(!asset&&old.has(mid))continue; // A pre-existing unsynced reference is preserved, never mistaken for a new capture.
+      if(!asset||asset.agencyId!==agencyId||asset.propertyId!==id||asset.kind!==kind)return fail('Yeni medya yerel kasada bulunamadı. Eşitlemeyi kontrol edin.');
+    }
+  }
+  const coverMediaId=after.coverMediaId&&newPhotos.includes(after.coverMediaId)?after.coverMediaId:newPhotos[0];
+  await ps.put({...current,photoRooms:after.photoRooms,videoMediaIds:newVideos,coverMediaId,updatedAt:new Date().toISOString()});
+  await tx.objectStore('syncQueue').put({id:generateId('sync'),agencyId,entity:'properties',entityId:id,action:'upsert',timestamp:new Date().toISOString(),synced:false});
+  await tx.done;
+}
+/** Remove only explicit staged media which no saved property or draft references. */
+export async function discardUnreferencedPropertyMedia(agencyId:string,propertyId:string,ids:readonly string[]):Promise<number>{
+  if(!ids.length)return 0;
+  const db=await getDb(),tx=db.transaction(['properties','drafts','mediaBlobs'],'readwrite');
+  const refs=new Set<string>();
+  const properties=await tx.objectStore('properties').index('by-agency').getAll(agencyId);
+  const drafts=await tx.objectStore('drafts').index('by-agency').getAll(agencyId);
+  for(const p of properties)propertyMediaIds(p).forEach(mid=>refs.add(mid));
+  for(const d of drafts)propertyMediaIds(d.data).forEach(mid=>refs.add(mid));
+  const media=tx.objectStore('mediaBlobs'),removed:string[]=[];
+  for(const mid of new Set(ids)){
+    if(refs.has(mid))continue;
+    const asset=await media.get(mid);
+    if(asset?.agencyId===agencyId&&asset.propertyId===propertyId&&['photo','video'].includes(asset.kind)){
+      await media.delete(mid);removed.push(mid);
+    }
+  }
+  await tx.done;removed.forEach(revokeMediaUrls);return removed.length;
 }
 
 export async function getMediaObjectUrl(

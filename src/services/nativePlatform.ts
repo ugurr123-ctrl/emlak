@@ -5,7 +5,7 @@ import {Filesystem,Directory} from '@capacitor/filesystem';
 import {Share} from '@capacitor/share';
 
 export const isNativeIOS=()=>Capacitor.getPlatform()==='ios'&&Capacitor.isNativePlatform();
-export const CRM_ORIGIN='https://mulkpro.31-77-112-232.sslip.io';
+export const CRM_ORIGIN='https://mulkpro.keyubu.link';
 const API_PATH=/^\/api\/cloud\/(?:status|register|login|logout|invite|office\/(?:members(?:\/[a-f0-9-]{36})?|invites\/[a-f0-9-]{36}|invite|join)|media\/(?:missing|[a-f0-9]{64})|workspace(?:\/version)?)$/;
 export function allowedCRMPath(path:string){return API_PATH.test(path);}
 export type CRMRequest={path:string;method:string;headers:Record<string,string>;bodyText?:string;bodyBase64?:string};

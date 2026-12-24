@@ -368,34 +368,33 @@ export async function exportPropertyPresentationPdf(
 /**
  * Exports all photos of a property grouped in room folders inside a ZIP archive.
  */
-export async function exportPropertyPhotosZip(
-  property: PropertyRecord,
-  quality: 'original' | 'optimized' = 'original'
-): Promise<number> {
-  const zip = new JSZip();
-  let count = 0;
-
-  for (let i = 0; i < property.photoRooms.length; i++) {
-    const room = property.photoRooms[i];
-    if (room.mediaIds.length === 0) continue;
-    const folderName = `${String(i + 1).padStart(2, '0')}_${room.name.replace(/[/\\:*?"<>|]/g, '-')}`;
-    const folder = zip.folder(folderName);
-    if (!folder) continue;
-
-    for (let j = 0; j < room.mediaIds.length; j++) {
-      const asset = await getMediaAsset(room.mediaIds[j]);
-      if (!asset) continue;
-      const blob = quality === 'original' ? asset.originalBlob : asset.thumbnailBlob || asset.originalBlob;
-      const ext = asset.mimeType.includes('png') ? 'png' : 'jpg';
-      folder.file(`${folderName}_${j + 1}.${ext}`, blob);
-      count++;
+/** Preserve the actual media extension and avoid filename collisions. */
+function photoExtension(blob:Blob,asset:MediaAssetRecord):string{
+  const types:Record<string,string>={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic','image/heif':'heif','image/gif':'gif','image/avif':'avif','image/tiff':'tiff','image/bmp':'bmp'};
+  const ext=types[blob.type]||types[asset.mimeType];if(ext)return ext;
+  const fromName=asset.fileName.match(/\.([a-z0-9]{1,6})$/i)?.[1];return fromName||'img';
+}
+export async function buildPropertyPhotosZip(property:PropertyRecord,quality:'original'|'optimized'='original',selectedIds?:readonly string[]){
+  const zip=new JSZip(),wanted=selectedIds?new Set(selectedIds):null,seen=new Set<string>();let count=0,bytes=0,missing=0;
+  for(let i=0;i<property.photoRooms.length;i++){
+    const room=property.photoRooms[i];
+    const folderName=`${String(i+1).padStart(2,'0')}_${room.name.replace(/[/\\:*?"<>|\x00-\x1f]/g,'-')}`;
+    for(let j=0;j<room.mediaIds.length;j++){
+      const id=room.mediaIds[j];if(seen.has(id)||wanted&&!wanted.has(id))continue;seen.add(id);
+      const asset=await getMediaAsset(id);
+      if(!asset||asset.kind!=='photo'||asset.propertyId!==property.id||asset.agencyId!==property.agencyId){missing++;continue;}
+      const blob=quality==='original'?asset.originalBlob:asset.thumbnailBlob||asset.originalBlob;
+      bytes+=blob.size;if(bytes>200*1024*1024)throw Error('Seçilen fotoğraflar 200 MB sınırını aşıyor. Daha küçük gruplar halinde indirebilirsiniz.');
+      // Blob input for the browser, Uint8Array keeps archives interoperable in tests.
+      zip.file(`${folderName}/${folderName}_${j+1}.${photoExtension(blob,asset)}`,new Uint8Array(await blob.arrayBuffer()));count++;
     }
   }
-
-  if (count === 0) return 0;
-
-  const zipBlob = await zip.generateAsync({ type: 'blob' });
-  await triggerDownload(zipBlob, `${property.portfolioNo}_Fotograflar.zip`);
+  return {count,missing,blob:count?await zip.generateAsync({type:'blob',compression:'STORE'}):null};
+}
+export async function exportPropertyPhotosZip(property:PropertyRecord,quality:'original'|'optimized'='original',selectedIds?:readonly string[]):Promise<number>{
+  const {count,missing,blob}=await buildPropertyPhotosZip(property,quality,selectedIds);
+  if(missing)throw Error(`${missing} fotoğraf yerel kasada bulunamadı. Önce eşitlemeyi tamamlayın.`);
+  if(blob)await triggerDownload(blob,`${property.portfolioNo}_Fotograflar.zip`);
   return count;
 }
 

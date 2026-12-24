@@ -41,7 +41,10 @@ export function CloudAccountGate({children}:{children:React.ReactNode}){
      if(info.account){const selected=selectWorkspace(info.account);enterAccount(selected);const result=await syncWorkspace(selected,true);if(isOfficeStaff(selected)&&!['synced','conflict'].includes(result.state))throw Error('Ofis kayıtları doğrulanamadı.');setSession({account:selected,offline:false});}
      else {if(isNativeIOS())void clearNativeReminders();setRegister(Boolean(info.setupAvailable));localStorage.removeItem(CACHE);}
    }catch{
-     if(!navigator.onLine&&localStorage.getItem(MODE)==='local'){setAccountScope(null);setSession({account:null,offline:true});}
+     // navigator.onLine can remain true on a failed network request. A workspace
+     // previously confirmed as local-only may reopen its separate local database.
+     // Never fall back this way for a cloud account or cached office session.
+     if(localStorage.getItem(MODE)==='local'&&!cachedAccount()){setAccountScope(null);setSession({account:null,offline:true});}
      else {setOffline(true);setError('Sunucuya bağlanılamadı. İnternet bağlantısını kontrol edin.');}
    }finally{setBusy(false);}
  };
