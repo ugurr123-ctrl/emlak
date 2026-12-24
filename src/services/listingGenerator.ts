@@ -172,29 +172,34 @@ export function generateOfflineListing(
     'Temel Bilgiler:',
     ...specLines.map((l) => `- ${l}`),
     featureBlock,
-    property.shortNote ? `\nNot: ${property.shortNote}` : '',
     '',
     advisorBlock,
   ]
     .filter((block, idx, arr) => !(block === '' && arr[idx - 1] === ''))
     .join('\n');
 
+  const escapeHtml = (v: string) => v.replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[c]!);
+  const safeColor = (v: string, fallback: string) => /^#[0-9a-f]{6}$/i.test(v) ? v : fallback;
+  const primary = safeColor(agency.primaryColor, '#122B40');
+  const secondary = safeColor(agency.secondaryColor, '#167D70');
   // Colored HTML listing description (for Sahibinden / portal editors)
   const coloredHtml = `<div style="font-family: Arial, sans-serif; color: #182230; line-height: 1.6;">
-  <h2 style="color: ${agency.primaryColor}; margin-bottom: 8px;">${title}</h2>
-  <p>${introMap[style]}</p>
-  <h3 style="color: ${agency.secondaryColor}; margin-top: 16px;">Temel Bilgiler</h3>
+  <h2 style="color: ${primary}; margin-bottom: 8px;">${escapeHtml(title)}</h2>
+  <p>${escapeHtml(introMap[style])}</p>
+  <h3 style="color: ${secondary}; margin-top: 16px;">Temel Bilgiler</h3>
   <ul>
-    ${specLines.map((l) => `<li><strong>${l.split(':')[0]}:</strong>${l.split(':').slice(1).join(':')}</li>`).join('\n    ')}
+    ${specLines.map((l) => `<li><strong>${escapeHtml(l.split(':')[0])}:</strong>${escapeHtml(l.split(':').slice(1).join(':'))}</li>`).join('\n    ')}
   </ul>
   ${
     features.length > 0
-      ? `<h3 style="color: ${agency.secondaryColor}; margin-top: 16px;">Özellikler</h3>
-  <p>${features.join(' · ')}</p>`
+      ? `<h3 style="color: ${secondary}; margin-top: 16px;">Özellikler</h3>
+  <p>${escapeHtml(features.join(' · '))}</p>`
       : ''
   }
   <hr style="border: none; border-top: 1px solid #E2E8F0; margin: 16px 0;" />
-  <p style="color: ${agency.primaryColor}; font-weight: bold;">${agency.agencyName}${agency.advisorName ? ` — ${agency.advisorName}` : ''}${agency.phone ? ` | ${agency.phone}` : ''}</p>
+  <p style="color: ${primary}; font-weight: bold;">${escapeHtml(agency.agencyName)}${agency.advisorName ? ` — ${escapeHtml(agency.advisorName)}` : ''}${agency.phone ? ` | ${escapeHtml(agency.phone)}` : ''}</p>
 </div>`;
 
   // WhatsApp share text

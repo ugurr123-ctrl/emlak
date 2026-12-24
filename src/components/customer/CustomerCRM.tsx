@@ -31,6 +31,7 @@ import {
 import {
   CommunicationLog,
   CustomerRecord,
+  CurrencyCode,
   CustomerSource,
   CustomerStatus,
   CustomerType,
@@ -62,6 +63,9 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
   const [source, setSource] = useState<CustomerSource>('telefon');
   const [status, setStatus] = useState<CustomerStatus>('yeni');
   const [txPref, setTxPref] = useState<TransactionType>('satilik');
+  const [currency, setCurrency] = useState<CurrencyCode>(agency.defaultCurrency || "TRY");
+  const [maxSqm, setMaxSqm] = useState<number | undefined>();
+  const [saving, setSaving] = useState(false);
   const [minBudget, setMinBudget] = useState<number | undefined>();
   const [maxBudget, setMaxBudget] = useState<number | undefined>();
   const [regionsText, setRegionsText] = useState('');
@@ -83,6 +87,8 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
     setSource(editing?.source || 'telefon');
     setStatus(editing?.status || 'yeni');
     setTxPref(editing?.transactionPreference || 'satilik');
+    setCurrency(editing?.currency || agency.defaultCurrency || "TRY");
+    setMaxSqm(editing?.maxSqm);
     setMinBudget(editing?.minBudget);
     setMaxBudget(editing?.maxBudget);
     setRegionsText(editing?.desiredRegions.join(', ') || '');
@@ -94,7 +100,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
     setPreferredFeatures(editing?.preferredFeatures || []);
     setNextCallDate(editing?.nextCallDate?.slice(0, 10) || '');
     setNotes(editing?.notes || '');
-  }, [open, editing]);
+  }, [open, editing, agency.defaultCurrency]);
 
   if (!open) return null;
 
@@ -108,6 +114,11 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
       showToast('Lütfen müşteri adını girin.', 'warning');
       return;
     }
+    if (saving) return;
+    if ((minBudget !== undefined && maxBudget !== undefined && minBudget > maxBudget) || (minSqm !== undefined && maxSqm !== undefined && minSqm > maxSqm)) {
+      showToast('Minimum değer maksimumdan büyük olamaz.', 'warning'); return;
+    }
+    if ((minSqm !== undefined && minSqm < 0) || (maxSqm !== undefined && maxSqm < 0)) {showToast('Metrekare negatif olamaz.', 'warning'); return;}
     const now = new Date().toISOString();
     const record: CustomerRecord = {
       id: editing?.id || generateId('cust'),
@@ -119,10 +130,10 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
       customerType,
       source,
       status,
-      transactionPreference: customerType === 'kiraci' ? 'kiralik' : txPref,
+      transactionPreference: customerType === 'kiraci' && !txPref.includes('kiralik') ? 'kiralik' : txPref,
       minBudget,
       maxBudget,
-      currency: agency.defaultCurrency || 'TRY',
+      currency,
       desiredRegions: regionsText
         .split(',')
         .map((s) => s.trim())
@@ -130,6 +141,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
       desiredCategories,
       desiredRooms,
       minSqm,
+      maxSqm,
       floorPreference: floorPref.trim() || undefined,
       mandatoryFeatures,
       preferredFeatures,
@@ -148,9 +160,13 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
       createdAt: editing?.createdAt || now,
       updatedAt: now,
     };
-    await saveCustomer(record);
-    showToast(editing ? 'Müşteri bilgileri güncellendi.' : 'Yeni müşteri kaydedildi.', 'success');
-    onClose();
+    setSaving(true);
+    try {
+      await saveCustomer(record);
+      showToast(editing ? 'Müşteri bilgileri güncellendi.' : 'Yeni müşteri kaydedildi.', 'success');
+      onClose();
+    } catch {showToast('Müşteri kaydedilemedi. Lütfen yeniden deneyin.', 'error');}
+    finally {setSaving(false);}
   };
 
   return (
@@ -264,6 +280,11 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
             </div>
           </div>
 
+          <label className="text-xs font-semibold">Bütçe Para Birimi
+            <select value={currency} onChange={e=>setCurrency(e.target.value as CurrencyCode)} className="ml-2 p-2 border rounded-lg">
+              {(['TRY','USD','EUR','GBP'] as const).map(c=><option key={c}>{c}</option>)}
+            </select>
+          </label>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[#718096] mb-1">Min Bütçe</label>
@@ -318,9 +339,11 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
                   type="number"
                   value={minSqm ?? ''}
                   onChange={(e) => setMinSqm(e.target.value ? Number(e.target.value) : undefined)}
-                  placeholder="m²"
+                  placeholder="Min m²"
+                  min={0}
                   className="w-1/2 min-h-[42px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"
                 />
+                <input type="number" min={0} value={maxSqm ?? ''} onChange={e=>setMaxSqm(e.target.value ? Number(e.target.value) : undefined)} placeholder="Max m²" className="w-1/3 min-h-[42px] px-2 rounded-xl border text-xs"/>
                 <input
                   type="text"
                   value={floorPref}
@@ -379,7 +402,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
               Zorunlu Özellikler (Olmazsa tam eşleşme sayılmaz)
             </label>
             <div className="flex flex-wrap gap-1.5">
-              {ALL_STANDARD_FEATURES.slice(0, 14).map((f) => (
+              {ALL_STANDARD_FEATURES.map((f) => (
                 <button
                   key={f}
                   type="button"
@@ -401,7 +424,7 @@ export const CustomerFormModal: React.FC<CustomerFormModalProps> = ({
               Tercih Edilen Özellikler
             </label>
             <div className="flex flex-wrap gap-1.5">
-              {ALL_STANDARD_FEATURES.slice(0, 14).map((f) => (
+              {ALL_STANDARD_FEATURES.map((f) => (
                 <button
                   key={f}
                   type="button"

@@ -9,6 +9,8 @@ import {
   TRANSACTION_LABELS,
   buildDefaultPhotoRooms,
   formatCurrency,
+  generatePortfolioNo,
+  generateId,
   toLocalDateKey,
 } from '../constants/catalog';
 import {
@@ -17,6 +19,7 @@ import {
   CurrencyCode,
   CustomerRecord,
   OwnerRecord,
+  MediaAssetRecord,
   PropertyCategory,
   PropertyDraftRecord,
   PropertyRecord,
@@ -47,6 +50,22 @@ export const DEFAULT_SHARE_OPTIONS: SharePrivacyOptions = {
   includeAgencyBranding: true,
   photoQuality: 'optimized',
 };
+
+// Keep internal notes and unchecked fields out of customer-facing text.
+export function buildShareDescription(property: PropertyRecord, options: SharePrivacyOptions): string {
+  const details = [property.roomCount, property.netSqm ? `${property.netSqm} m² net` : property.grossSqm ? `${property.grossSqm} m² brüt` : '', property.floorNumber ? `Kat: ${property.floorNumber}` : ''].filter(Boolean);
+  const lines = [details.join(' · ')];
+  if (options.includeFeatures) {
+    const features = [...Object.entries(property.features).filter(([,v]) => v === 'yes').map(([k]) => k), ...property.customFeatures];
+    if (features.length) lines.push(`Özellikler: ${features.join(', ')}`);
+  }
+  return lines.filter(Boolean).join('\n');
+}
+
+export function buildShareTitle(property: PropertyRecord, options: SharePrivacyOptions): string {
+  const location = options.locationMode === 'none' ? [] : [property.location.district, property.location.neighborhood];
+  return [...location, property.roomCount, TRANSACTION_LABELS[property.transactionType], CATEGORY_LABELS[property.category]].filter(Boolean).join(' ');
+}
 
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -154,13 +173,7 @@ export async function exportPropertyPresentationPdf(
   doc.setTextColor(24, 34, 48);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  const titleLines = doc.splitTextToSize(
-    pdfSafe(
-      property.title ||
-        `${property.location.district} ${property.roomCount || ''} ${TRANSACTION_LABELS[property.transactionType]} ${CATEGORY_LABELS[property.category]}`
-    ),
-    125
-  );
+  const titleLines = doc.splitTextToSize(pdfSafe(buildShareTitle(property, options)), 125);
   doc.text(titleLines, 16, y);
 
   if (options.includePrice && property.pricing.listingPrice) {
@@ -255,16 +268,16 @@ export async function exportPropertyPresentationPdf(
     ]);
   }
   if (property.buildingAge !== undefined) specs.push(['Bina Yasi', String(property.buildingAge)]);
-  if (property.heatingType && property.heatingType !== 'bilinmiyor') {
+  if (options.includeFeatures && property.heatingType && property.heatingType !== 'bilinmiyor') {
     specs.push(['Isitma', HEATING_LABELS[property.heatingType]]);
   }
-  if (property.kitchenType && property.kitchenType !== 'bilinmiyor') {
+  if (options.includeFeatures && property.kitchenType && property.kitchenType !== 'bilinmiyor') {
     specs.push(['Mutfak', KITCHEN_LABELS[property.kitchenType]]);
   }
-  if (property.deed.deedStatus && property.deed.deedStatus !== 'bilinmiyor') {
+  if (options.includeFeatures && property.deed.deedStatus && property.deed.deedStatus !== 'bilinmiyor') {
     specs.push(['Tapu', DEED_LABELS[property.deed.deedStatus]]);
   }
-  if (property.deed.creditEligible === 'evet') specs.push(['Kredi', 'Uygun']);
+  if (options.includeFeatures && property.deed.creditEligible === 'evet') specs.push(['Kredi', 'Uygun']);
 
   doc.setFontSize(9.5);
   for (let i = 0; i < specs.length; i += 2) {
@@ -322,7 +335,7 @@ export async function exportPropertyPresentationPdf(
 
   // Description
   if (options.includeDescription) {
-    const desc = options.customDescription || property.savedListingDescription || property.shortNote;
+    const desc = buildShareDescription(property, options);
     if (desc) {
       if (y > 245) {
         doc.addPage();
@@ -352,7 +365,7 @@ export async function exportPropertyPresentationPdf(
   doc.setFontSize(8);
   doc.setTextColor(113, 128, 150);
   doc.text(
-    pdfSafe(`${agency.agencyName} - Olusturulma: ${new Date().toLocaleDateString('tr-TR')}`),
+    pdfSafe(`${options.includeAgencyBranding ? agency.agencyName + ' - ' : ''}Olusturulma: ${new Date().toLocaleDateString('tr-TR')}`),
     16,
     288
   );
@@ -419,7 +432,8 @@ export function exportPropertiesCsv(properties: PropertyRecord[]): void {
   ];
 
   const escape = (v: unknown) => {
-    const s = String(v ?? '').replace(/"/g, '""');
+    const raw = String(v ?? '');
+    const s = (/^[\s]*[=+@-]/.test(raw) && typeof v !== 'number' ? "'" + raw : raw).replace(/"/g, '""');
     return `"${s}"`;
   };
 
@@ -461,24 +475,29 @@ export function exportPropertiesCsv(properties: PropertyRecord[]): void {
  */
 export function exportPropertiesExcel(properties: PropertyRecord[]): void {
   const active = properties.filter((p) => !p.deletedAt);
+  const escapeCell = (value: unknown) => {
+    const raw = String(value ?? '');
+    const v = typeof value !== 'number' && /^[\s]*[=+@-]/.test(raw) ? "'" + raw : raw;
+    return v.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
+  };
   const rowsHtml = active
     .map(
       (p) => `<tr>
-      <td>${p.portfolioNo}</td>
-      <td>${p.title}</td>
-      <td>${STATUS_LABELS[p.status]}</td>
-      <td>${TRANSACTION_LABELS[p.transactionType]}</td>
-      <td>${CATEGORY_LABELS[p.category]}</td>
-      <td>${p.location.city}</td>
-      <td>${p.location.district}</td>
-      <td>${p.location.neighborhood}</td>
-      <td>${p.roomCount || ''}</td>
-      <td>${p.grossSqm ?? ''}</td>
-      <td>${p.netSqm ?? ''}</td>
-      <td>${p.pricing.listingPrice ?? ''}</td>
-      <td>${p.pricing.currency}</td>
-      <td>${p.ownerName || ''}</td>
-      <td>${p.ownerPhone || ''}</td>
+      <td>${escapeCell(p.portfolioNo)}</td>
+      <td>${escapeCell(p.title)}</td>
+      <td>${escapeCell(STATUS_LABELS[p.status])}</td>
+      <td>${escapeCell(TRANSACTION_LABELS[p.transactionType])}</td>
+      <td>${escapeCell(CATEGORY_LABELS[p.category])}</td>
+      <td>${escapeCell(p.location.city)}</td>
+      <td>${escapeCell(p.location.district)}</td>
+      <td>${escapeCell(p.location.neighborhood)}</td>
+      <td>${escapeCell(p.roomCount || '')}</td>
+      <td>${escapeCell(p.grossSqm ?? '')}</td>
+      <td>${escapeCell(p.netSqm ?? '')}</td>
+      <td>${escapeCell(p.pricing.listingPrice ?? '')}</td>
+      <td>${escapeCell(p.pricing.currency)}</td>
+      <td>${escapeCell(p.ownerName || '')}</td>
+      <td>${escapeCell(p.ownerPhone || '')}</td>
     </tr>`
     )
     .join('');
@@ -505,9 +524,27 @@ export function exportPropertiesExcel(properties: PropertyRecord[]): void {
 /**
  * Creates a full portable JSON backup archive (including agency, properties, owners, customers, appointments, notes)
  */
+type BackupMedia = Omit<MediaAssetRecord, 'originalBlob' | 'thumbnailBlob'> & {
+  originalData: string;
+  thumbnailData?: string;
+};
+type BackupPayload = {
+  version: 1 | 2;
+  agencyId: string;
+  agency?: AgencyProfile;
+  properties?: PropertyRecord[];
+  owners?: OwnerRecord[];
+  customers?: CustomerRecord[];
+  appointments?: AppointmentRecord[];
+  quickNotes?: QuickNoteRecord[];
+  savedFilters?: SavedFilterRecord[];
+  drafts?: PropertyDraftRecord[];
+  media?: BackupMedia[];
+};
+
 export async function exportFullBackupJson(agencyId: string): Promise<void> {
   const db = await getDb();
-  const [agency, properties, owners, customers, appointments, quickNotes, savedFilters, drafts] =
+  const [agency, properties, owners, customers, appointments, quickNotes, savedFilters, drafts, media] =
     await Promise.all([
       db.get('agencies', agencyId),
       db.getAllFromIndex('properties', 'by-agency', agencyId),
@@ -517,81 +554,95 @@ export async function exportFullBackupJson(agencyId: string): Promise<void> {
       db.getAllFromIndex('quickNotes', 'by-agency', agencyId),
       db.getAllFromIndex('savedFilters', 'by-agency', agencyId),
       db.getAllFromIndex('drafts', 'by-agency', agencyId),
+      db.getAllFromIndex('mediaBlobs', 'by-agency', agencyId),
     ]);
-
-  const payload = {
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    agencyId,
-    agency,
-    properties,
-    owners,
-    customers,
-    appointments,
-    quickNotes,
-    savedFilters,
-    drafts,
+  const mediaBackup: BackupMedia[] = [];
+  for (const { originalBlob, thumbnailBlob, ...meta } of media) {
+    mediaBackup.push({...meta, originalData: await blobToDataUrl(originalBlob),
+      thumbnailData: thumbnailBlob ? await blobToDataUrl(thumbnailBlob) : undefined});
+  }
+  const payload: BackupPayload & {exportedAt: string} = {
+    version: 2, exportedAt: new Date().toISOString(), agencyId,
+    agency, properties, owners, customers, appointments, quickNotes, savedFilters, drafts,
+    media: mediaBackup,
   };
-
-  triggerDownload(
-    new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
-    `MulkPro_TamYedek_${toLocalDateKey(new Date())}.json`
-  );
+  triggerDownload(new Blob([JSON.stringify(payload)], { type: 'application/json' }),
+    `MulkPro_TamYedek_${toLocalDateKey(new Date())}.json`);
 }
 
-/**
- * Restores data from a full JSON backup file into the active agency workspace.
- */
+// Decode only embedded binary data. Never fetch a URL found inside a backup.
+function decodeMediaData(value: unknown): Blob {
+  if (typeof value !== 'string') throw new Error('Geçersiz medya');
+  const match = /^data:([^;,]*);base64,([A-Za-z0-9+/=]*)$/.exec(value);
+  if (!match) throw new Error('Geçersiz medya');
+  const bytes = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0));
+  return new Blob([bytes], {type: match[1] || 'application/octet-stream'});
+}
+
 export async function restoreFromBackupJson(
   file: File,
   targetAgencyId: string
-): Promise<{ properties: number; customers: number; appointments: number }> {
-  const text = await file.text();
-  const parsed = JSON.parse(text) as {
-    agency?: AgencyProfile;
-    properties?: PropertyRecord[];
-    owners?: OwnerRecord[];
-    customers?: CustomerRecord[];
-    appointments?: AppointmentRecord[];
-    quickNotes?: QuickNoteRecord[];
-    savedFilters?: SavedFilterRecord[];
-    drafts?: PropertyDraftRecord[];
-  };
-
+): Promise<{ properties: number; customers: number; appointments: number; media: number; legacy: boolean }> {
+  const parsed = JSON.parse(await file.text()) as BackupPayload;
+  if (!parsed || ![1,2].includes(parsed.version) || typeof parsed.agencyId !== 'string' || !parsed.agencyId) {
+    throw new Error('Geçersiz yedek sürümü');
+  }
+  const stores = ['properties','owners','customers','appointments','quickNotes','savedFilters','drafts'] as const;
+  for (const key of stores) {
+    const list = parsed[key];
+    if (list !== undefined && (!Array.isArray(list) || list.some(r =>
+      !r || typeof r.id !== 'string' || r.agencyId !== parsed.agencyId))) throw new Error('Geçersiz kayıt');
+  }
+  if (!parsed.agency || parsed.agency.id !== parsed.agencyId || typeof parsed.agency.agencyName !== 'string') throw new Error('Geçersiz ofis');
+  for (const prop of parsed.properties || []) {
+    if (!prop.location || !prop.pricing || !Array.isArray(prop.photoRooms) || !prop.deed ||
+      !prop.features || !Array.isArray(prop.customFeatures) || !Array.isArray(prop.pricing.priceHistory))
+      throw new Error('Eksik portföy verisi');
+  }
+  if (parsed.version === 2 && !Array.isArray(parsed.media)) throw new Error('Medya arşivi eksik');
+  const media: MediaAssetRecord[] = (parsed.media || []).map(m => {
+    if (!m || typeof m.id !== 'string' || m.agencyId !== parsed.agencyId || typeof m.propertyId !== 'string')
+      throw new Error('Geçersiz medya kaydı');
+    const {originalData, thumbnailData, ...meta} = m;
+    const originalBlob = decodeMediaData(originalData);
+    if (originalBlob.size !== meta.size) throw new Error('Medya boyutu uyuşmuyor');
+    return {...meta, agencyId: targetAgencyId,
+      propertyId: meta.propertyId === parsed.agencyId ? targetAgencyId : meta.propertyId,
+      originalBlob, thumbnailBlob: thumbnailData ? decodeMediaData(thumbnailData) : undefined};
+  });
   const db = await getDb();
-  let pCount = 0;
-  let cCount = 0;
-  let aCount = 0;
-
-  if (parsed.agency) {
-    await db.put('agencies', { ...parsed.agency, id: targetAgencyId });
+  const tx = db.transaction(['agencies', ...stores, 'mediaBlobs'] as const, 'readwrite');
+  try {
+    // Reject IDs belonging to another existing office; all-or-nothing restore.
+    for (const key of stores) {
+      const store = tx.objectStore(key);
+      for (const record of parsed[key] || []) {
+        const existing = await store.get(record.id);
+        if (existing && existing.agencyId !== targetAgencyId) throw new Error('Başka ofise ait kayıt');
+      }
+    }
+    const mediaStore = tx.objectStore('mediaBlobs');
+    for (const record of media) {
+      const existing = await mediaStore.get(record.id);
+      if (existing && existing.agencyId !== targetAgencyId) throw new Error('Başka ofise ait medya');
+    }
+    await tx.objectStore('agencies').put({...parsed.agency, id: targetAgencyId});
+    for (const record of parsed.properties || []) await tx.objectStore('properties').put({...record, agencyId: targetAgencyId});
+    for (const record of parsed.owners || []) await tx.objectStore('owners').put({...record, agencyId: targetAgencyId});
+    for (const record of parsed.customers || []) await tx.objectStore('customers').put({...record, agencyId: targetAgencyId});
+    for (const record of parsed.appointments || []) await tx.objectStore('appointments').put({...record, agencyId: targetAgencyId});
+    for (const record of parsed.quickNotes || []) await tx.objectStore('quickNotes').put({...record, agencyId: targetAgencyId});
+    for (const record of parsed.savedFilters || []) await tx.objectStore('savedFilters').put({...record, agencyId: targetAgencyId});
+    for (const record of parsed.drafts || []) await tx.objectStore('drafts').put({...record, agencyId: targetAgencyId});
+    for (const record of media) await mediaStore.put(record);
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch {}
+    await tx.done.catch(() => {});
+    throw error;
   }
-  for (const p of parsed.properties || []) {
-    await db.put('properties', { ...p, agencyId: targetAgencyId });
-    pCount++;
-  }
-  for (const o of parsed.owners || []) {
-    await db.put('owners', { ...o, agencyId: targetAgencyId });
-  }
-  for (const c of parsed.customers || []) {
-    await db.put('customers', { ...c, agencyId: targetAgencyId });
-    cCount++;
-  }
-  for (const a of parsed.appointments || []) {
-    await db.put('appointments', { ...a, agencyId: targetAgencyId });
-    aCount++;
-  }
-  for (const n of parsed.quickNotes || []) {
-    await db.put('quickNotes', { ...n, agencyId: targetAgencyId });
-  }
-  for (const f of parsed.savedFilters || []) {
-    await db.put('savedFilters', { ...f, agencyId: targetAgencyId });
-  }
-  for (const d of parsed.drafts || []) {
-    await db.put('drafts', { ...d, agencyId: targetAgencyId });
-  }
-
-  return { properties: pCount, customers: cCount, appointments: aCount };
+  return { properties: parsed.properties?.length ?? 0, customers: parsed.customers?.length ?? 0,
+    appointments: parsed.appointments?.length ?? 0, media: media.length, legacy: parsed.version === 1 };
 }
 
 function splitCsvLine(line: string, sep: string): string[] {
@@ -697,7 +748,7 @@ export async function importPropertiesFromCsv(
     const partial = headers.findIndex((h) =>
       keywords.some((kw) => kw.length >= 3 && h.includes(kw))
     );
-    return partial >= 0 ? partial : fallbackIdx;
+    return partial >= 0 ? partial : -1;
   };
 
   const idxNo = findCol(['portföy no', 'portfoy no', 'kod'], 0);
@@ -718,6 +769,8 @@ export async function importPropertiesFromCsv(
   const idxPhone = findCol(['telefon', 'tel', 'phone'], 15);
 
   const db = await getDb();
+  if (idxTitle < 0 && idxNo < 0) throw new Error('Başlık veya portföy numarası sütunu gerekli');
+  const seen = new Set((await db.getAllFromIndex('properties','by-agency',agencyId)).map(p=>p.portfolioNo));
   let imported = 0;
 
   for (let i = 1; i < lines.length; i++) {
@@ -741,11 +794,14 @@ export async function importPropertiesFromCsv(
     const district = get(idxDistrict);
     const neighborhood = get(idxNeighborhood);
 
+    const portfolioNo = get(idxNo) || generatePortfolioNo(imported);
+    if (seen.has(portfolioNo)) continue;
+    if (!get(idxTitle) && !get(idxNo)) continue;
     const record: PropertyRecord = {
-      id: `prop_imp_${Date.now().toString(36)}_${i}`,
+      id: generateId('prop_imp'),
       agencyId,
       advisorId: 'advisor_1',
-      portfolioNo: get(idxNo) || `MP-${new Date().getFullYear()}-${2000 + i}`,
+      portfolioNo,
       title: get(idxTitle) || `${district || 'Portföy'} ${CATEGORY_LABELS[category]}`,
       status,
       transactionType,
@@ -788,6 +844,7 @@ export async function importPropertiesFromCsv(
     };
 
     await db.put('properties', record);
+    seen.add(portfolioNo);
     imported++;
   }
 

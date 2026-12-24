@@ -26,7 +26,7 @@ function getOrCreateDeviceToken(): string {
     localStorage.setItem(DEVICE_TOKEN_KEY, created);
     return created;
   } catch {
-    return '00000000000000000000000000000000';
+    throw new Error('Cihaz kimliği güvenli şekilde saklanamadı.');
   }
 }
 
@@ -116,11 +116,11 @@ function buildReminderPayload(appointments: AppointmentRecord[], lang: LanguageC
     .slice(0, 200)
     .map((a) => ({
       id: a.id,
-      title: a.title,
+      title: labels[a.type] || a.type,
       typeLabel: labels[a.type] || a.type,
       dateTime: a.dateTime,
       reminderMinutesBefore: a.reminderMinutesBefore ?? 30,
-      locationNote: a.locationNote,
+      // No customer names, exact locations or appointment notes on the push server.
     }));
 }
 

@@ -381,9 +381,9 @@ export function generateId(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
-export function generatePortfolioNo(existingCount: number): string {
+export function generatePortfolioNo(_existingCount: number): string {
   const year = new Date().getFullYear();
-  const seq = String(1001 + existingCount + Math.floor(Math.random() * 9)).padStart(4, '0');
+  const seq = crypto.randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase();
   return `MP-${year}-${seq}`;
 }
 

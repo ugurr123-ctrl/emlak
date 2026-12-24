@@ -151,11 +151,12 @@ export const MenuAndSettings: React.FC = () => {
   const handleRestoreBackup = async (files: FileList | null) => {
     if (!files || !files[0]) return;
     try {
+      if (!window.confirm("Yedek mevcut ofise birleştirilecek. Aynı kimlikli kayıtlar güncellenir. Devam edilsin mi?")) return;
       const counts = await restoreFromBackupJson(files[0], agency.id);
       await refreshWorkspace();
       showToast(
-        `Yedek geri yüklendi: ${counts.properties} portföy, ${counts.customers} müşteri, ${counts.appointments} randevu.`,
-        'success'
+        `Yedek geri yüklendi: ${counts.properties} portföy, ${counts.customers} müşteri, ${counts.appointments} randevu, ${counts.media} medya.${counts.legacy ? " Eski yedek medya içermiyor." : ""}`,
+        counts.legacy ? 'warning' : 'success'
       );
     } catch {
       showToast('Yedek dosyası okunamadı. Geçerli bir MülkPro JSON yedeği seçin.', 'error');
@@ -361,7 +362,7 @@ export const MenuAndSettings: React.FC = () => {
           <div className="bg-white dark:bg-[#131E2C] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
             <h2 className="text-base font-bold">Tam Yedekleme ve Cihaz Taşıma</h2>
             <p className="text-xs text-[#718096]">
-              Telefon değişiminde tüm portföy, müşteri, randevu ve ofis ayarlarınızı tek dosyada taşıyın.
+              Telefon değişiminde kayıt, fotoğraf ve belgelerinizi taşıyın. Yedek dosyası kişisel bilgiler içerir; güvenli bir yerde saklayın.
             </p>
             <input
               ref={restoreInputRef}
@@ -386,8 +387,10 @@ export const MenuAndSettings: React.FC = () => {
             <div className="flex flex-wrap gap-2">
               <button
                 onClick={async () => {
-                  await exportFullBackupJson(agency.id);
-                  showToast('Tam veri yedeği indirildi.', 'success');
+                  try {
+                    await exportFullBackupJson(agency.id);
+                    showToast('Fotoğraf ve belgeler dahil tam yedek indirildi.', 'success');
+                  } catch { showToast('Yedek oluşturulamadı. Depolama alanını kontrol edin.', 'error'); }
                 }}
                 className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[#167D70] text-white text-xs font-semibold flex items-center justify-center gap-1.5"
               >
@@ -413,7 +416,7 @@ export const MenuAndSettings: React.FC = () => {
 
         <div className="bg-white dark:bg-[#131E2C] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 text-xs text-[#718096] flex flex-wrap items-center justify-between gap-2">
           <span>
-            Çevrimdışı Senkronizasyon Kuyruğu: <strong className="font-mono-num">{syncQueue.length}</strong> işlem yerel olarak güvende
+            Yerel değişiklik günlüğü (bulut senkronizasyonu henüz yok): <strong className="font-mono-num">{syncQueue.length}</strong> işlem yerel olarak güvende
           </span>
           <span>Ofis İzolasyon Kimliği: {agency.id}</span>
         </div>
@@ -820,7 +823,7 @@ export const MenuAndSettings: React.FC = () => {
             <div>
               <h2 className="text-base font-bold">Uygulama PIN Kilidi</h2>
               <p className="text-xs text-[#718096] mt-0.5">
-                Mülk sahibi telefonları, tapu belgeleri ve özel notları SHA-256 özetli PIN ile koruyun.
+                PIN uygulama ekranına erişimi sınırlar. Yerel veritabanını ve yedek dosyalarını şifrelemez; cihazınızı ayrıca güvenli tutun.
               </p>
             </div>
             {agency.pinLockEnabled && (

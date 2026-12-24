@@ -34,6 +34,7 @@ export const AppointmentFormModal: React.FC<{
   const { agency, properties, customers, saveAppointment, showToast } = useCRM();
   const { t, appointmentTypeLabel } = useI18n();
   const [title, setTitle] = useState('');
+  const [saving, setSaving] = useState(false);
   const [type, setType] = useState<AppointmentType>('daire_gosterimi');
   const [date, setDate] = useState(() => toLocalDateKey(new Date()));
   const [time, setTime] = useState('14:00');
@@ -69,6 +70,9 @@ export const AppointmentFormModal: React.FC<{
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    const dateTime = new Date(`${date}T${time}:00`);
+    if (!date || !time || !Number.isFinite(dateTime.getTime())) {showToast('Geçerli bir tarih ve saat seçin.', 'warning');return;}
     const resolvedTitle = title.trim() || appointmentTypeLabel(type);
     const now = new Date().toISOString();
     const record: AppointmentRecord = {
@@ -77,7 +81,7 @@ export const AppointmentFormModal: React.FC<{
       advisorId: editing?.advisorId || 'advisor_1',
       title: resolvedTitle,
       type,
-      dateTime: new Date(`${date}T${time}:00`).toISOString(),
+      dateTime: dateTime.toISOString(),
       durationMinutes: editing?.durationMinutes ?? 45,
       propertyId: propertyId || undefined,
       customerId: customerId || undefined,
@@ -88,9 +92,10 @@ export const AppointmentFormModal: React.FC<{
       createdAt: editing?.createdAt || now,
       updatedAt: now,
     };
-    await saveAppointment(record);
-    showToast(editing ? t('calendar.editModalTitle') : t('calendar.addAppt'), 'success');
-    onClose();
+    setSaving(true);
+    try {await saveAppointment(record); showToast(editing ? t('calendar.editModalTitle') : t('calendar.addAppt'), 'success'); onClose();}
+    catch {showToast('Randevu kaydedilemedi. Yeniden deneyin.', 'error');}
+    finally {setSaving(false);}
   };
 
   return (

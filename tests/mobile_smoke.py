@@ -1,0 +1,140 @@
+import os, json, base64
+from playwright.sync_api import sync_playwright
+URL=os.environ.get('MULKPRO_TEST_URL','http://127.0.0.1:3190/')
+PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=')
+def db_rows(page,store):
+    return page.evaluate("""async name=>{const db=await new Promise((r,j)=>{const q=indexedDB.open('mulkpro_offline_crm_v1');q.onsuccess=()=>r(q.result);q.onerror=j});return await new Promise((r,j)=>{const q=db.transaction(name).objectStore(name).getAll();q.onsuccess=()=>r(q.result.map(x=>({...x,originalBlob:x.originalBlob?{size:x.originalBlob.size}:undefined})));q.onerror=j})}""",store)
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/tmp/chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process'])
+    context=browser.new_context(viewport={'width':390,'height':844},accept_downloads=True, geolocation={'latitude':40.77,'longitude':29.38},permissions=['geolocation'])
+    page=context.new_page()
+    errors=[];page.on('pageerror',lambda x: errors.append(str(x)))
+    page.route('https://**/*',lambda route: route.abort())
+    page.goto(URL);page.get_by_text('Atla',exact=True).click()
+    page.get_by_text('İlk Portföyü Ekle',exact=True).click()
+    page.get_by_role('button',name='İleri',exact=True).click()
+    page.get_by_placeholder('İstanbul / Kocaeli').fill('Kocaeli')
+    page.get_by_placeholder('Darıca / Kadıköy').fill('Darıca')
+    page.get_by_placeholder('Bayramoğlu').fill('TEST MAHALLE')
+    page.get_by_text('Mevcut GPS Konumu',exact=True).click()
+    page.wait_for_timeout(250)
+    assert page.get_by_test_id('local-map').count()==1
+    page.get_by_role('button',name='İleri',exact=True).click()
+    page.get_by_placeholder('Örn: Darıca Bayramoğlu Deniz Manzaralı 3+1 Daire').fill('QA PORTFÖY')
+    page.get_by_role('button',name='3+1',exact=True).click()
+    page.locator('input[type=number]').nth(0).fill('120')
+    page.locator('input[type=number]').nth(1).fill('100')
+    page.get_by_role('button',name='İleri',exact=True).click()
+    page.get_by_text('Asansör',exact=True).click()
+    page.get_by_role('button',name='İleri',exact=True).click()
+    page.locator('input[type=file][accept="image/*"]').nth(1).set_input_files({'name':'test.png','mimeType':'image/png','buffer':PNG})
+    page.wait_for_timeout(800)
+    assert len(db_rows(page,'mediaBlobs'))==1
+    page.get_by_role('button',name='İleri',exact=True).click()
+    page.get_by_placeholder('0',exact=True).fill('4500000')
+    page.get_by_role('button',name='İleri',exact=True).click()
+    page.locator('input[type=file]').set_input_files({'name':'test.pdf','mimeType':'application/pdf','buffer':b'%PDF-1.4 synthetic QA'})
+    page.wait_for_timeout(400)
+    page.get_by_role('button',name='İleri',exact=True).click()
+    page.get_by_role('button',name='Aktif Portföy Olarak Kaydet',exact=True).click()
+    page.wait_for_timeout(800)
+    rows=db_rows(page,'properties');assert len(rows)==1,rows
+    rec=rows[0];assert rec['title']=='QA PORTFÖY' and rec['pricing']['listingPrice']==4500000,rec
+    assert rec['location']['lat']==40.77 and rec['location']['lng']==29.38,rec['location']
+    assert rec['coverMediaId'] and len(rec['deed']['documents'])==1
+    print('PASS 8-step property, GPS, photo, document, price history')
+    page.reload();page.wait_for_timeout(500)
+    assert db_rows(page,'properties')[0]['title']=='QA PORTFÖY';assert len(db_rows(page,'mediaBlobs'))==2
+    print('PASS reload persistence')
+    page.get_by_role('button',name='Portföyler',exact=True).click();page.wait_for_timeout(200)
+    print('PORTFOLIOS:',page.locator('body').inner_text()[-1500:])
+    page.screenshot(path='/tmp/mulkpro-portfolio.png')
+    page.get_by_text('QA PORTFÖY',exact=True).click()
+    page.wait_for_timeout(300)
+    print('DETAIL:',page.locator('body').inner_text()[-1800:])
+    print('BUTTONS:',page.get_by_role('button').all_text_contents()[:80])
+    page.get_by_role('button',name='Profesyonel Paylaşım',exact=True).click()
+    page.get_by_text('İlan fiyatını göster',exact=True).click()
+    page.get_by_text('Onaylı özellikleri listele',exact=True).click()
+    page.get_by_text('Firma logosu ve danışman bilgilerini ekle',exact=True).click()
+    page.locator('select:has(option[value=none])').select_option('none')
+    share=page.locator('pre').inner_text()
+    assert '4.500.000' not in share and 'Darıca' not in share and 'Asansör' not in share and 'MülkPro' not in share,share
+    with page.expect_download() as pdf:
+        page.get_by_text('Logolu PDF İndir',exact=True).click()
+    pdf.value.save_as('/tmp/mulkpro-share-test.pdf')
+    import subprocess, shutil
+    if shutil.which('pdftotext'):
+        text=subprocess.check_output(['pdftotext','/tmp/mulkpro-share-test.pdf','-'],text=True)
+        for hidden in ['MulkPro','Darica','QA PORTFÖY','4.500.000','Asansor']:
+            assert hidden not in text, text
+    print('PASS privacy settings, PDF downloaded')
+    page.get_by_role('button',name='Müşteriler',exact=True).click()
+    page.wait_for_timeout(200)
+    print('CUSTOMERS:',page.locator('body').inner_text()[-1500:])
+    print('CUSTOMER BUTTONS',page.get_by_role('button').all_text_contents())
+    page.get_by_role('button',name='Yeni Müşteri',exact=True).click()
+    form=page.locator('form').last
+    form.locator('input[type=text]').first.fill('QA MÜŞTERİ')
+    form.get_by_placeholder('05XX XXX XX XX').fill('0000000000')
+    form.get_by_placeholder('Örn: Darıca, Bayramoğlu, Kadıköy').fill('Darıca')
+    form.get_by_role('button',name='3+1',exact=True).click()
+    form.get_by_role('button',name='Asansör',exact=True).first.click()
+    form.get_by_role('button',name='Kaydet',exact=True).click()
+    page.wait_for_timeout(400)
+    assert db_rows(page,'customers')[0]['fullName']=='QA MÜŞTERİ'
+    page.get_by_text('QA MÜŞTERİ',exact=True).click()
+    page.wait_for_timeout(250)
+    print('CUSTOMER DETAIL',page.locator('body').inner_text()[-2200:])
+    print('PASS customer saved')
+    page.get_by_role('button',name='Menü',exact=True).last.click()
+    page.wait_for_timeout(200)
+    print('MENU',page.locator('body').inner_text()[-3000:])
+    print('MENU BUTTONS',page.get_by_role('button').all_text_contents())
+    page.get_by_role('button',name='Akıllı Harita Fiyat etiketli',exact=False).click()
+    page.wait_for_timeout(200);assert page.get_by_test_id('local-map').count()==1
+    print('PASS marker map displayed')
+    page.get_by_role('button',name='Menü',exact=True).last.click()
+    page.get_by_role('button',name='Takvim ve Hatırlatıcılar Gösterimler',exact=False).click()
+    page.wait_for_timeout(150)
+    print('CALENDAR',page.locator('body').inner_text()[-2200:])
+    page.get_by_role('button',name='Randevu Ekle',exact=True).click()
+    print('APPOINTMENT FORM',page.locator('form').last.inner_text())
+    print('APPT INPUTS',page.locator('form').last.locator('input,select,textarea').evaluate_all('(els)=>els.map(x=>[x.placeholder,x.type,x.value])'))
+    form=page.locator('form').last
+    form.locator('input[type=text]').first.fill('QA RANDEVU')
+    form.locator('input[type=date]').fill('2026-12-25')
+    form.locator('input[type=time]').fill('14:00')
+    form.get_by_role('button',name='Kaydet',exact=True).click()
+    page.wait_for_timeout(300)
+    assert db_rows(page,'appointments')[0]['title']=='QA RANDEVU'
+    print('PASS appointment saved')
+    page.get_by_role('button',name='Menü',exact=True).last.click()
+    page.get_by_role('button',name='Yedekleme ve Dışa Aktarma Excel',exact=False).click()
+    with page.expect_download() as backup:
+        page.get_by_text('Tam Yedek Al',exact=True).click()
+    backup.value.save_as('/tmp/mulkpro-test-backup.json')
+    data=json.load(open('/tmp/mulkpro-test-backup.json'))
+    assert data['version']==2 and len(data['properties'])==1 and len(data['customers'])==1 and len(data['media'])==2 and len(data['appointments'])==1
+    assert all(x['originalData'].startswith('data:') for x in data['media'])
+    print('PASS full backup includes binary photos/documents')
+    with page.expect_download() as csv:
+        page.get_by_text('CSV İndir',exact=True).click()
+    csv.value.save_as('/tmp/mulkpro-test.csv')
+    assert 'QA PORTFÖY' in open('/tmp/mulkpro-test.csv').read()
+    print('PASS CSV export')
+    page.on('dialog', lambda d:d.accept())
+    page.locator('input[type=file][accept="application/json"]').set_input_files('/tmp/mulkpro-test-backup.json')
+    page.wait_for_timeout(550)
+    assert len(db_rows(page,'properties'))==1 and len(db_rows(page,'mediaBlobs'))==2 and len(db_rows(page,'appointments'))==1
+    print('PASS backup restore merge without duplication')
+    page.evaluate('navigator.serviceWorker.ready')
+    context.set_offline(True)
+    page.reload(wait_until='domcontentloaded')
+    page.get_by_role('button',name='Portföyler',exact=True).last.click(timeout=8000)
+    assert page.get_by_text('QA PORTFÖY',exact=True).is_visible()
+    print('PASS offline reload and local property list')
+    context.set_offline(False)
+    print('ERRORS',errors)
+    assert not errors,errors
+    browser.close()

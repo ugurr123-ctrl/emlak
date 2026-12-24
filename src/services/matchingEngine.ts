@@ -16,6 +16,7 @@ function norm(s: string): string {
 export function evaluateMatch(property: PropertyRecord, customer: CustomerRecord): MatchResult | null {
   // Only match active/reserved listings against buyers/tenants/investors
   if (
+    property.agencyId !== customer.agencyId ||
     property.deletedAt ||
     customer.deletedAt ||
     !['aktif', 'rezerve'].includes(property.status) ||
@@ -25,11 +26,7 @@ export function evaluateMatch(property: PropertyRecord, customer: CustomerRecord
   }
 
   // Transaction preference must align (satilik vs kiralik)
-  const propIsRent = property.transactionType.includes('kiralik');
-  const custIsRent = customer.transactionPreference.includes('kiralik');
-  if (propIsRent !== custIsRent) {
-    return null;
-  }
+  if (property.transactionType !== customer.transactionPreference) return null;
 
   let totalWeight = 0;
   let earnedWeight = 0;
@@ -53,8 +50,11 @@ export function evaluateMatch(property: PropertyRecord, customer: CustomerRecord
   const price = property.pricing.listingPrice;
   if (customer.minBudget || customer.maxBudget) {
     totalWeight += 28;
-    if (price !== undefined) {
-      const aboveMin = customer.minBudget ? price >= customer.minBudget * 0.9 : true;
+    if (property.pricing.currency !== customer.currency) {
+      mandatoryFailed = true;
+      missingReasons.push('Para birimi farklı; otomatik kur dönüşümü yapılmadı');
+    } else if (price !== undefined && price > 0) {
+      const aboveMin = customer.minBudget ? price >= customer.minBudget : true;
       const belowMax = customer.maxBudget ? price <= customer.maxBudget : true;
       const nearMax = customer.maxBudget ? price <= customer.maxBudget * 1.07 : false;
 
@@ -63,12 +63,14 @@ export function evaluateMatch(property: PropertyRecord, customer: CustomerRecord
         matchedReasons.push('Bütçe uygun');
       } else if (aboveMin && nearMax) {
         earnedWeight += 14;
+        mandatoryFailed = true;
         missingReasons.push('Bütçenin hafif üzerinde (+%7 içinde)');
       } else {
         mandatoryFailed = true;
         missingReasons.push('Bütçe aralığı dışında');
       }
     } else {
+      mandatoryFailed = true;
       missingReasons.push('İlan fiyatı belirtilmemiş');
     }
   }
@@ -96,6 +98,7 @@ export function evaluateMatch(property: PropertyRecord, customer: CustomerRecord
       earnedWeight += 14;
       matchedReasons.push(`Oda sayısı uygun (${property.roomCount})`);
     } else {
+      mandatoryFailed = true;
       missingReasons.push(`Oda sayısı farklı (${property.roomCount || 'Belirtilmemiş'})`);
     }
   }
@@ -111,11 +114,24 @@ export function evaluateMatch(property: PropertyRecord, customer: CustomerRecord
         earnedWeight += 10;
         matchedReasons.push(`Metrekare uygun (${sqm} m²)`);
       } else {
+        mandatoryFailed = true;
         missingReasons.push(`Metrekare aralığı dışında (${sqm} m²)`);
       }
     } else {
+      mandatoryFailed = true;
       missingReasons.push('Metrekare bilgisi eksik');
     }
+  }
+
+  if (customer.floorPreference?.trim()) {
+    const preference = norm(customer.floorPreference);
+    const floor = norm(property.floorNumber || '');
+    const numeric = Number(floor);
+    const midFloor = floor !== '' && Number.isFinite(numeric) && numeric > 0 && property.totalFloors !== undefined && numeric < property.totalFloors;
+    totalWeight += 8;
+    if (floor === preference || (preference === 'ara kat' && midFloor)) {
+      earnedWeight += 8; matchedReasons.push('Kat tercihi uygun');
+    } else missingReasons.push('Kat tercihi farklı veya belirtilmemiş');
   }
 
   // 6. Mandatory Features (Hard requirement!)

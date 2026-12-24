@@ -14,6 +14,7 @@ import {
   ScanSearch,
   X,
 } from 'lucide-react';
+import { LocalMap } from './LocalMap';
 import { PropertyRecord } from '../../types/crm';
 import {
   CATEGORY_LABELS,
@@ -298,15 +299,9 @@ export const SmartMapView: React.FC<SmartMapViewProps> = ({ properties, onSelect
             })}
           </GoogleMap>
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center">
-            <Layers className="w-9 h-9 text-slate-400 mb-2" />
-            <p className="text-sm font-bold text-[#182230] dark:text-white">
-              Google Maps API Anahtarı Bekleniyor
-            </p>
-            <p className="text-xs text-[#718096] mt-1 max-w-sm">
-              Konumlu {mappable.length} portföyünüz hazır. Harita anahtarı aktif olduğunda fiyat etiketli pinler burada görünür.
-            </p>
-          </div>
+          <LocalMap center={initialCenter} flyTarget={flyTarget}
+            pins={mappable.map(p => ({id:p.id,lat:p.location.lat!,lng:p.location.lng!,label:formatCompactPrice(p.pricing.listingPrice,p.pricing.currency),rent:p.transactionType.includes('kiralik'),selected:p.id === previewId}))}
+            onPin={setPreviewId} onBounds={setMapBounds}/>
         )}
 
         {/* Bottom Photo Info Card when a pin is tapped */}

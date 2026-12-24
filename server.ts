@@ -11,6 +11,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
+const DATA_DIR = path.resolve(process.env.MULKPRO_DATA_DIR || path.join(__dirname, '.data'));
 
 // ---------------------------------------------------------------------------
 // VAPID Configuration (process.env first; in-memory fallback if not yet set)
@@ -23,10 +24,27 @@ let vapidPersistent = false;
 if (vapidPublicKey && vapidPrivateKey) {
   vapidPersistent = true;
 } else {
-  const generated = webpush.generateVAPIDKeys();
-  vapidPublicKey = generated.publicKey;
-  vapidPrivateKey = generated.privateKey;
-  vapidPersistent = false;
+  // Stable keys prevent all subscriptions from breaking after a process restart.
+  const keyPath = path.join(DATA_DIR, 'vapid.json');
+  try {
+    fs.mkdirSync(DATA_DIR, {recursive: true, mode: 0o700});
+    if (!fs.existsSync(keyPath)) {
+      const generated = webpush.generateVAPIDKeys();
+      try { fs.writeFileSync(keyPath, JSON.stringify(generated), {flag: 'wx', mode: 0o600}); }
+      catch (err) { if (!fs.existsSync(keyPath)) throw err; }
+    }
+    const stored = JSON.parse(fs.readFileSync(keyPath, 'utf-8'));
+    if (!stored.publicKey || !stored.privateKey) throw new Error('Invalid VAPID file');
+    vapidPublicKey = stored.publicKey;
+    vapidPrivateKey = stored.privateKey;
+    vapidPersistent = true;
+  } catch {
+    const generated = webpush.generateVAPIDKeys();
+    vapidPublicKey = generated.publicKey;
+    vapidPrivateKey = generated.privateKey;
+    vapidPersistent = false;
+    console.warn('Push keys cannot be persisted; background subscriptions require stable storage.');
+  }
 }
 
 webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
@@ -67,7 +85,6 @@ interface PushStoreFile {
   records: DevicePushRecord[];
 }
 
-const DATA_DIR = path.resolve(__dirname, '.data');
 const STORE_PATH = path.resolve(DATA_DIR, 'push-reminders.json');
 
 let storeRecords: DevicePushRecord[] = [];
@@ -88,10 +105,12 @@ function loadStore(): void {
 function saveStore(): void {
   try {
     if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
     }
     const payload: PushStoreFile = { version: 1, records: storeRecords };
-    fs.writeFileSync(STORE_PATH, JSON.stringify(payload, null, 2), 'utf-8');
+    const temporary = STORE_PATH + '.tmp';
+    fs.writeFileSync(temporary, JSON.stringify(payload), {encoding:'utf-8', mode:0o600});
+    fs.renameSync(temporary, STORE_PATH);
   } catch (err) {
     console.error('[PushStore] Failed to persist reminders:', err);
   }
@@ -355,8 +374,6 @@ async function dispatchDueReminders(): Promise<void> {
 
         // Fire when within reminder lead window and not more than 15 minutes past appointment start
         if (triggerMs <= nowMs && apptMs + 15 * 60_000 >= nowMs) {
-          rem.sent = true;
-          dirty = true;
 
           const copy = PUSH_COPY[resolveLang(rec.lang)];
           const timeStr = formatLocalTime(rem.dateTime, copy.locale);
@@ -386,6 +403,8 @@ async function dispatchDueReminders(): Promise<void> {
               TTL: 3600,
               urgency: 'high',
             });
+            rem.sent = true;
+            dirty = true;
           } catch (err: unknown) {
             const statusCode =
               err && typeof err === 'object' && 'statusCode' in err

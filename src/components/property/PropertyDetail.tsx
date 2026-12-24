@@ -45,6 +45,8 @@ import {
 } from '../../services/listingGenerator';
 import {
   DEFAULT_SHARE_OPTIONS,
+  buildShareTitle,
+  buildShareDescription,
   SharePrivacyOptions,
   exportPropertyPhotosZip,
   exportPropertyPresentationPdf,
@@ -132,7 +134,8 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
 
   const handleStatusChange = async (nextStatus: PropertyStatus) => {
     if (nextStatus === 'satildi' || nextStatus === 'kiralandi') {
-      setActualSalePrice(property.pricing.listingPrice);
+      setActualSalePrice(property.pricing.actualSalePrice);
+      setRealizedCommission(property.pricing.realizedCommission);
       setCloseDealModal(nextStatus);
       return;
     }
@@ -149,7 +152,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
       soldOrRentedAt: new Date().toISOString(),
       pricing: {
         ...property.pricing,
-        actualSalePrice: actualSalePrice ?? property.pricing.listingPrice,
+        actualSalePrice,
         realizedCommission,
       },
     });
@@ -181,7 +184,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
   const handleExportPdf = async () => {
     await exportPropertyPresentationPdf(property, agency, {
       ...shareOpts,
-      customDescription: editedCopy || generated.description,
+
     });
     showToast('Firma logolu PDF portföy sunumu indirildi.', 'success');
   };
@@ -218,7 +221,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
 
   const buildSharePreviewText = () => {
     const lines: string[] = [];
-    lines.push(property.title);
+    lines.push(buildShareTitle(property, shareOpts));
     if (shareOpts.includePrice && property.pricing.listingPrice) {
       lines.push(`Fiyat: ${formatCurrency(property.pricing.listingPrice, property.pricing.currency)}`);
     }
@@ -236,7 +239,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
     }
     if (shareOpts.includeDescription) {
       lines.push('');
-      lines.push(editedCopy || generated.whatsappText);
+      lines.push(buildShareDescription(property, shareOpts));
     }
     if (shareOpts.includeAgencyBranding) {
       lines.push('');
@@ -829,7 +832,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
               Paylaşım Gizlilik Ayarları
             </h2>
             <p className="text-xs text-[#718096] dark:text-slate-400">
-              Mülk sahibi bilgileri, minimum satış fiyatı, komisyon, tapu belgeleri, anahtar yeri ve özel notlar varsayılan olarak gizlidir ve paylaşıma dahil edilmez.
+              Mülk sahibi bilgileri, minimum satış fiyatı, komisyon, tapu belgeleri, anahtar yeri ve özel notlar paylaşılmaz. Metin, aşağıdaki seçimlerden otomatik oluşturulur; WhatsApp yalnızca metni, PDF seçilen fotoğrafları da içerir.
             </p>
 
             <div className="space-y-2.5 text-sm">
@@ -950,7 +953,7 @@ export const PropertyDetail: React.FC<{ propertyId: string }> = ({ propertyId })
               {closeDealModal === 'satildi' ? 'Satış Arşiv Bilgisi' : 'Kiralama Arşiv Bilgisi'}
             </h3>
             <p className="text-xs text-[#718096]">
-              Kayıt silinmez; gerçekleşen işlem bilgileri veri arşivi ve analizlere aktarılır.
+              Kayıt silinmez. Gerçek fiyatı biliyorsanız girin; bilinmiyorsa boş bırakın.
             </p>
             <div>
               <label className="block text-xs font-semibold text-[#718096] mb-1">

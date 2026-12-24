@@ -7,6 +7,7 @@ import {
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import { Crosshair, MapPin, Search } from 'lucide-react';
+import { LocalMap } from './LocalMap';
 import { PropertyLocation } from '../../types/crm';
 
 interface LocationPickerMapProps {
@@ -208,7 +209,8 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({ location, 
             type="text"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            placeholder="Mahalle, cadde veya site adı ara..."
+            disabled={!apiKey}
+            placeholder={apiKey ? "Mahalle, cadde veya site adı ara..." : "Adres aşağıdaki alanlardan girilebilir"}
             className="w-full min-h-[46px] pl-10 pr-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#182230] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#167D70]"
           />
           {suggestions.length > 0 && (
@@ -287,20 +289,14 @@ export const LocationPickerMap: React.FC<LocationPickerMapProps> = ({ location, 
             )}
           </GoogleMap>
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center">
-            <MapPin className="w-8 h-8 text-slate-400 mb-2" />
-            <p className="text-sm font-semibold text-[#182230] dark:text-white">
-              Harita API anahtarı yapılandırılmadı
-            </p>
-            <p className="text-xs text-[#718096] mt-1">
-              Adres bilgilerini manuel girebilir veya GPS konumunu kullanabilirsiniz.
-            </p>
-          </div>
+          <LocalMap center={currentPos} zoom={location.lat !== undefined ? 15 : 11}
+            pins={location.lat !== undefined && location.lng !== undefined ? [{...currentPos,id:'property',label:'Portföy Konumu'}] : []}
+            onPick={onChange}/>
         )}
       </div>
 
       <p className="text-xs text-[#718096] dark:text-slate-400">
-        Harita üzerinde herhangi bir noktaya dokunarak veya işareti sürükleyerek konumu düzeltebilirsiniz.
+        Haritaya dokunarak konumu düzeltebilirsiniz.
         {location.lat !== undefined && location.lng !== undefined && (
           <span className="font-mono-num ml-1.5 text-[#122B40] dark:text-teal-300">
             ({location.lat.toFixed(5)}, {location.lng.toFixed(5)})

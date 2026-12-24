@@ -289,19 +289,35 @@ export const PropertyWizard: React.FC = () => {
     if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
     draftTimerRef.current = window.setTimeout(() => {
       if (savedRef.current) return;
-      saveDraft({
+      void saveDraft({
         id: draftId,
         agencyId: agency.id,
         mode: wizardState.mode,
         currentStep: step,
         data: form,
         updatedAt: new Date().toISOString(),
-      });
+      }).catch(() => showToast('Taslak kaydedilemedi. Depolama alanını kontrol edin.', 'error'));
     }, 900);
     return () => {
       if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
     };
-  }, [form, step, draftId, agency.id, wizardState.mode, editingProp, saveDraft]);
+  }, [form, step, draftId, agency.id, wizardState.mode, editingProp, saveDraft, showToast]);
+
+  const handleClose = async () => {
+    if (saving) return;
+    if (editingProp) {
+      if (window.confirm('Kaydedilmemiş değişikliklerden çıkılsın mı?')) closePropertyWizard();
+      return;
+    }
+    if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+    try {
+      await saveDraft({id: draftId, agencyId: agency.id, mode: wizardState.mode,
+        currentStep: step, data: form, updatedAt: new Date().toISOString()});
+      closePropertyWizard();
+    } catch {
+      showToast('Taslak kaydedilemedi. Bilgileri korumak için ekran açık tutuldu.', 'error');
+    }
+  };
 
   // Keep room checklist aligned when category or roomCount changes (only if no photos uploaded yet)
   const syncPhotoRoomsIfEmpty = (nextCat: PropertyCategory, nextRoom?: string) => {
@@ -403,6 +419,7 @@ export const PropertyWizard: React.FC = () => {
   };
 
   const handleFinalSave = async (targetStatus: 'aktif' | 'taslak') => {
+    if (savedRef.current || saving) return;
     savedRef.current = true;
     if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
     setSaving(true);
@@ -425,7 +442,7 @@ export const PropertyWizard: React.FC = () => {
       // Track price change in history with timestamp
       const nextHistory = [...form.pricing.priceHistory];
       const latestPrice = nextHistory[nextHistory.length - 1]?.price;
-      if (form.pricing.listingPrice && form.pricing.listingPrice !== latestPrice) {
+      if (form.pricing.listingPrice && (form.pricing.listingPrice !== latestPrice || nextHistory.at(-1)?.currency !== form.pricing.currency)) {
         nextHistory.push({
           id: generateId('ph'),
           price: form.pricing.listingPrice,
@@ -440,8 +457,7 @@ export const PropertyWizard: React.FC = () => {
       if (!resolvedOwnerId && (form.ownerName?.trim() || form.ownerPhone?.trim())) {
         const existingOwner = owners.find(
           (o) =>
-            (form.ownerPhone && o.phone.replace(/\s+/g, '') === form.ownerPhone.replace(/\s+/g, '')) ||
-            (form.ownerName && o.fullName.toLocaleLowerCase('tr-TR') === form.ownerName.trim().toLocaleLowerCase('tr-TR'))
+            (form.ownerPhone?.trim() && o.phone.replace(/\s+/g, '') === form.ownerPhone.replace(/\s+/g, ''))
         );
         if (existingOwner) {
           resolvedOwnerId = existingOwner.id;
@@ -464,7 +480,7 @@ export const PropertyWizard: React.FC = () => {
       const finalRecord: PropertyRecord = {
         ...form,
         title: autoTitle,
-        status: targetStatus,
+        status: editingProp ? editingProp.status : targetStatus,
         ownerId: resolvedOwnerId,
         pricing: {
           ...form.pricing,
@@ -487,6 +503,9 @@ export const PropertyWizard: React.FC = () => {
           : `${finalRecord.portfolioNo} aktif portföy olarak kaydedildi.`,
         'success'
       );
+    } catch {
+      savedRef.current = false;
+      showToast('Portföy kaydedilemedi. Bilgileriniz ekranda duruyor; yeniden deneyin.', 'error');
     } finally {
       setSaving(false);
     }
@@ -501,7 +520,7 @@ export const PropertyWizard: React.FC = () => {
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={closePropertyWizard}
+            onClick={handleClose}
             className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-[#182230] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="w-5 h-5" />
@@ -528,7 +547,7 @@ export const PropertyWizard: React.FC = () => {
           disabled={saving}
           className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#182230] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
         >
-          Taslak Kaydet
+          {editingProp ? "Değişiklikleri kaydet" : "Taslak Kaydet"}
         </button>
       </header>
 
@@ -2116,7 +2135,7 @@ export const PropertyWizard: React.FC = () => {
                 className="flex-[1.4] min-h-[48px] rounded-xl bg-[#167D70] hover:bg-[#13695E] text-white text-sm font-semibold flex items-center justify-center gap-2"
               >
                 <Save className="w-4 h-4" />
-                <span>{saving ? 'Kaydediliyor...' : 'Aktif Portföy Kaydet'}</span>
+                <span>{saving ? 'Kaydediliyor...' : editingProp ? 'Değişiklikleri kaydet' : 'Aktif Portföy Kaydet'}</span>
               </button>
             </>
           ) : (
@@ -2148,7 +2167,7 @@ export const PropertyWizard: React.FC = () => {
                   className="min-h-[48px] px-7 rounded-xl bg-[#167D70] hover:bg-[#13695E] text-white text-sm font-semibold flex items-center gap-2"
                 >
                   <Check className="w-4 h-4" />
-                  <span>{saving ? 'Kaydediliyor...' : 'Aktif Portföy Olarak Kaydet'}</span>
+                  <span>{saving ? 'Kaydediliyor...' : editingProp ? 'Değişiklikleri kaydet' : 'Aktif Portföy Olarak Kaydet'}</span>
                 </button>
               )}
             </>

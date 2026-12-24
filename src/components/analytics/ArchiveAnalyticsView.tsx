@@ -1,13 +1,15 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Info } from 'lucide-react';
 import { useCRM } from '../../context/CRMContext';
 import { useI18n } from '../../context/I18nContext';
 import { formatCurrency } from '../../constants/catalog';
+import type { CurrencyCode } from '../../types/crm';
 import { PortfolioAnalyticsCharts } from './PortfolioAnalyticsCharts';
 
 export const ArchiveAnalyticsView: React.FC = () => {
   const { properties, customers, setSelectedPropertyId, setActiveTab } = useCRM();
   const { t, statusLabel } = useI18n();
+  const [currency, setCurrency] = useState<CurrencyCode>('TRY');
 
   const archived = useMemo(
     () => properties.filter((p) => ['satildi', 'kiralandi', 'arsiv'].includes(p.status)),
@@ -17,7 +19,7 @@ export const ArchiveAnalyticsView: React.FC = () => {
   const soldList = useMemo(() => properties.filter((p) => p.status === 'satildi'), [properties]);
 
   const analytics = useMemo(() => {
-    const totalCommission = archived.reduce(
+    const totalCommission = archived.filter(p => p.pricing.currency === currency).reduce(
       (sum, p) => sum + (p.pricing.realizedCommission || 0),
       0
     );
@@ -44,7 +46,7 @@ export const ArchiveAnalyticsView: React.FC = () => {
     > = {};
 
     for (const p of properties) {
-      if (!p.transactionType.includes('satilik')) continue;
+      if (!p.transactionType.includes('satilik') || p.pricing.currency !== currency) continue;
       const sqm = p.netSqm || p.grossSqm;
       if (!sqm || sqm <= 0) continue;
       const key =
@@ -94,10 +96,11 @@ export const ArchiveAnalyticsView: React.FC = () => {
     // Monthly sales performance
     const monthlyMap: Record<string, { count: number; volume: number }> = {};
     for (const p of soldList) {
-      const mKey = (p.soldOrRentedAt || p.updatedAt).slice(0, 7);
+      if (p.pricing.currency !== currency || !p.soldOrRentedAt) continue;
+      const mKey = p.soldOrRentedAt.slice(0, 7);
       if (!monthlyMap[mKey]) monthlyMap[mKey] = { count: 0, volume: 0 };
       monthlyMap[mKey].count++;
-      monthlyMap[mKey].volume += p.pricing.actualSalePrice || p.pricing.listingPrice || 0;
+      monthlyMap[mKey].volume += p.pricing.actualSalePrice || 0;
     }
     const monthlyPerformance = Object.entries(monthlyMap).sort((a, b) => b[0].localeCompare(a[0]));
 
@@ -109,7 +112,7 @@ export const ArchiveAnalyticsView: React.FC = () => {
       topDemandedRegions,
       monthlyPerformance,
     };
-  }, [properties, customers, archived, soldList]);
+  }, [properties, customers, archived, soldList, currency]);
 
   return (
     <div className="space-y-5">
@@ -126,6 +129,11 @@ export const ArchiveAnalyticsView: React.FC = () => {
       {/* Advanced Interactive Portfolio & Price Distribution Charts */}
       <PortfolioAnalyticsCharts />
 
+      <label className="flex gap-2 items-center text-sm font-semibold">Arşiv fiyatları ve komisyon para birimi
+        <select value={currency} onChange={e => setCurrency(e.target.value as CurrencyCode)} className="rounded-lg border p-2">
+          {(['TRY','USD','EUR','GBP'] as const).map(c => <option key={c}>{c}</option>)}
+        </select>
+      </label>
       {/* Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-white dark:bg-[#131E2C] rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
@@ -136,7 +144,7 @@ export const ArchiveAnalyticsView: React.FC = () => {
           <p className="text-xs text-[#718096]">{t('analytics.commission')}</p>
           <p className="text-xl font-bold font-mono-num text-[#167D70] mt-1">
             {analytics.totalCommission > 0
-              ? formatCurrency(analytics.totalCommission, 'TRY')
+              ? formatCurrency(analytics.totalCommission, currency)
               : '—'}
           </p>
         </div>
@@ -186,7 +194,7 @@ export const ArchiveAnalyticsView: React.FC = () => {
                     <td className="py-3 px-3 text-right font-mono-num">
                       {row.avgListingSqm ? (
                         <>
-                          {formatCurrency(row.avgListingSqm, 'TRY')}/m²{' '}
+                          {formatCurrency(row.avgListingSqm, currency)}/m²{' '}
                           <span className="text-xs text-[#718096]">({row.listingCount})</span>
                         </>
                       ) : (
@@ -196,7 +204,7 @@ export const ArchiveAnalyticsView: React.FC = () => {
                     <td className="py-3 pl-3 text-right font-mono-num text-[#167D70] font-semibold">
                       {row.avgRealizedSqm ? (
                         <>
-                          {formatCurrency(row.avgRealizedSqm, 'TRY')}/m²{' '}
+                          {formatCurrency(row.avgRealizedSqm, currency)}/m²{' '}
                           <span className="text-xs opacity-75">({row.realizedCount})</span>
                         </>
                       ) : (
@@ -246,7 +254,7 @@ export const ArchiveAnalyticsView: React.FC = () => {
                   <span className="font-mono-num font-semibold">{month}</span>
                   <span className="font-mono-num">
                     {info.count} satış ·{' '}
-                    <strong className="text-[#167D70]">{formatCurrency(info.volume, 'TRY')}</strong>
+                    <strong className="text-[#167D70]">{formatCurrency(info.volume, currency)}</strong>
                   </span>
                 </div>
               ))}
@@ -302,7 +310,7 @@ export const ArchiveAnalyticsView: React.FC = () => {
                   </div>
                   <div className="sm:text-right shrink-0">
                     <p className="text-sm font-bold font-mono-num text-[#16A34A]">
-                      Gerçekleşen: {formatCurrency(p.pricing.actualSalePrice ?? lastPrice, p.pricing.currency)}
+                      Gerçekleşen: {p.pricing.actualSalePrice !== undefined ? formatCurrency(p.pricing.actualSalePrice, p.pricing.currency) : 'Belirtilmedi'}
                     </p>
                     {p.pricing.realizedCommission && (
                       <p className="text-xs font-mono-num text-[#718096]">

@@ -311,7 +311,8 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nowMs = Date.now();
       const db = await getDb();
       for (const appt of appointments) {
-        if (appt.completed || appt.notified) continue;
+        const latest = await db.get('appointments', appt.id);
+        if (!latest || latest.completed || latest.notified || latest.deletedAt) continue;
         const apptMs = new Date(appt.dateTime).getTime();
         const leadMs = (appt.reminderMinutesBefore ?? 30) * 60_000;
         if (apptMs - leadMs <= nowMs && apptMs + 300_000 >= nowMs) {
@@ -324,7 +325,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             `${timeStr}${appt.locationNote ? ` — ${appt.locationNote}` : ''}`,
             `mulkpro-appt-${appt.id}`
           );
-          await db.put('appointments', { ...appt, notified: true });
+          await db.put('appointments', { ...latest, notified: true });
         }
       }
     }, 30_000);
@@ -491,24 +492,26 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const permanentlyDeleteProperty = useCallback(
     async (id: string) => {
       const db = await getDb();
+      const target = await db.get('properties', id);
+      if (!target || target.agencyId !== activeAgencyId || !target.deletedAt) return;
       const mediaList = await db.getAllFromIndex('mediaBlobs', 'by-property', id);
-      for (const m of mediaList) await db.delete('mediaBlobs', m.id);
+      for (const m of mediaList) if (m.agencyId === activeAgencyId) await db.delete('mediaBlobs', m.id);
       await db.delete('properties', id);
       await refreshWorkspace();
       showToast('Portföy ve medyaları kalıcı olarak silindi.', 'info');
     },
-    [refreshWorkspace, showToast]
+    [activeAgencyId, refreshWorkspace, showToast]
   );
 
   const toggleFavoriteProperty = useCallback(
     async (id: string) => {
       const db = await getDb();
       const target = await db.get('properties', id);
-      if (!target) return;
+      if (!target || target.agencyId !== activeAgencyId) return;
       await db.put('properties', { ...target, isFavorite: !target.isFavorite });
       await refreshWorkspace();
     },
-    [refreshWorkspace]
+    [activeAgencyId, refreshWorkspace]
   );
 
   const saveOwner = useCallback(
@@ -558,22 +561,24 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (id: string) => {
       const db = await getDb();
       const target = await db.get('customers', id);
-      if (!target) return;
+      if (!target || target.agencyId !== activeAgencyId) return;
       await db.put('customers', { ...target, deletedAt: undefined, updatedAt: new Date().toISOString() });
       await refreshWorkspace();
       showToast('Müşteri kaydı geri yüklendi.', 'success');
     },
-    [refreshWorkspace, showToast]
+    [activeAgencyId, refreshWorkspace, showToast]
   );
 
   const permanentlyDeleteCustomer = useCallback(
     async (id: string) => {
       const db = await getDb();
+      const target = await db.get('customers', id);
+      if (!target || target.agencyId !== activeAgencyId || !target.deletedAt) return;
       await db.delete('customers', id);
       await refreshWorkspace();
       showToast('Müşteri kaydı kalıcı olarak silindi.', 'info');
     },
-    [refreshWorkspace, showToast]
+    [activeAgencyId, refreshWorkspace, showToast]
   );
 
   const saveAppointment = useCallback(
@@ -594,7 +599,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (id: string) => {
       const db = await getDb();
       const target = await db.get('appointments', id);
-      if (!target) return;
+      if (!target || target.agencyId !== activeAgencyId) return;
       await db.put('appointments', { ...target, deletedAt: new Date().toISOString() });
       await refreshWorkspace();
       showToast('Randevu silindi.', 'info', async () => {
@@ -605,7 +610,7 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       });
     },
-    [refreshWorkspace, showToast]
+    [activeAgencyId, refreshWorkspace, showToast]
   );
 
   const addQuickNote = useCallback(

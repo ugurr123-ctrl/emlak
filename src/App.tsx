@@ -82,15 +82,15 @@ function CRMWorkspaceRouter() {
         {activeTab === 'menu' && <MenuAndSettings />}
       </AppShell>
 
-      {wizardState.open && <PropertyWizard />}
+      {!isLocked && wizardState.open && <PropertyWizard />}
 
       <CustomerFormModal
-        open={quickCustomerModalOpen}
+        open={!isLocked && quickCustomerModalOpen}
         onClose={() => setQuickCustomerModalOpen(false)}
       />
 
       <AppointmentFormModal
-        open={quickAppointmentModalOpen}
+        open={!isLocked && quickAppointmentModalOpen}
         onClose={() => setQuickAppointmentModalOpen(false)}
       />
 
